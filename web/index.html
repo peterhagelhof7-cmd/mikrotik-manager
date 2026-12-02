@@ -295,7 +295,7 @@ pre.diff .add{color:#7fdca4}pre.diff .del{color:#f0a0a0}pre.diff .gap{color:var(
   </div>
   <div class="bar"><input type="search" id="q" placeholder="Filter (Name, IP, Modell, Version …)"><span id="msg"></span></div>
   <div class="wrap"><table>
-    <thead><tr><th>Name</th><th>IP / MAC</th><th>Modell</th><th>RouterOS</th><th>Firmware</th><th>WLAN</th><th>Laufzeit</th><th>API</th><th>Aktion</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>IP / MAC</th><th>Modell</th><th>RouterOS</th><th>WLAN</th><th>Laufzeit</th><th>API</th><th>Aktion</th><th></th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   </div>
@@ -438,7 +438,11 @@ function row(d) {
   if (major(v) === '6') tags.push('<span class="badge b-warn" title="Migration auf RouterOS 7 ausstehend">v6</span>');
   if (d.latestVersion && v && !v.startsWith(d.latestVersion)) tags.push(`<span class="badge b-warn">→ ${esc(d.latestVersion)}</span>`);
   const fwUpd = d.currentFirmware && d.upgradeFirmware && d.currentFirmware !== d.upgradeFirmware;
-  const fw = d.routerboard ? esc(d.currentFirmware) + (fwUpd ? `<span class="badge b-warn">→ ${esc(d.upgradeFirmware)}</span>` : '') : (d.apiStatus === 'ok' ? '<span class="mute">kein RouterBOARD</span>' : '');
+  // Firmware-Zustand als eigene Zeile in der Spalte RouterOS (Versionen im Tooltip)
+  const fw = d.routerboard
+    ? (fwUpd ? `<div><span class="badge b-warn" title="RouterBOARD-Firmware ${esc(d.currentFirmware)}, verfügbar ${esc(d.upgradeFirmware)}. Wird mit dem Update eingespielt.">Firmware veraltet</span></div>`
+      : d.currentFirmware ? `<div class="hint" title="RouterBOARD-Firmware ${esc(d.currentFirmware)}">Firmware aktuell</div>` : '')
+    : d.apiStatus === 'ok' ? '<div class="hint" title="Kein RouterBOARD (z. B. CHR oder x86) – hat keine eigene Firmware.">keine Firmware</div>' : '';
   const st = {ok: '<span class="badge b-ok">ok</span>', auth: '<span class="badge b-bad">Login</span>', unreachable: '<span class="badge b-bad">nicht erreichbar</span>', error: '<span class="badge b-bad">Fehler</span>'}[d.apiStatus] || '<span class="badge b-mute">…</span>';
   const credTag = (d.hasOwnCred ? ' <span class="badge b-mute" title="eigene Zugangsdaten">eigene</span>' : '')
     + (d.cloudUrl ? ` <span class="badge b-mute" title="Die Cloud verwaltet dieses Gerät, hier nur lesen und Backups.">Cloud</span> <button class="small" data-cloudback="${esc(d.id)}" title="Nach Rückfrage: Dieser Manager darf wieder schreiben, z. B. wenn die Cloud ausfällt. Ändert nichts am Gerät.">zurückholen</button>` : '');
@@ -446,8 +450,7 @@ function row(d) {
     <td><span class="dot ${online(d) ? 'on' : 'off'}" title="zuletzt gesehen: ${esc(ago(d.lastSeen))}"></span><a class="devlink" href="#dev/${encodeURIComponent(d.id)}" title="Öffnet die Detailseite des Geräts: Ports, Konfig-Historie, Dateien, Backups, Einstellungen und Standort.">${esc(d.identity || '—')}</a>${d.location ? `<div class="hint">${esc(d.location)}</div>` : ''}</td>
     <td><a href="http://${esc(d.ip)}/" target="_blank" rel="noopener">${esc(d.ip)}</a><div class="mono mute">${esc(d.mac)}</div></td>
     <td>${esc(d.model || d.board)}<div class="mono mute">${esc(d.arch)}${d.serial ? ' · ' + esc(d.serial) : ''}</div>${d.wwanMonth ? `<div><span class="badge b-mute" title="LTE-Router: Volumen über LTE im laufenden Monat (Stichtag 1.). Einzelheiten auf der Detailseite.">LTE</span> <span class="hint">${fmtBytes(d.wwanMonth.rx + d.wwanMonth.tx)} im ${esc(d.wwanMonth.month)}</span></div>` : ''}</td>
-    <td>${esc(v)}${tags.join('')}<div class="mono mute">${esc(d.channel)}</div></td>
-    <td>${fw}</td>
+    <td>${esc(v)}${tags.join('')}<div class="mono mute">${esc(d.channel)}</div>${fw}</td>
     <td>${esc(d.wirelessPkg || '')}${axBoard(d) && d.wirelessPkg !== 'wifi' ? ' <span class="badge b-warn" title="Gerät ohne passendes WLAN-Paket (braucht wifi-qcom oder wifi-mediatek) – kein WLAN. Reparatur: Knopf „WLAN“ → „Umstellung prüfen“.">kein WLAN – Paket fehlt</span>' : ''}${central && central.enabled && (central.devices || []).includes(d.id) ? ' <span class="badge b-ok" title="WLAN wird zentral verwaltet (Tab „Zentrale WLAN-Verwaltung“).">zentral</span>' : ''}
       ${d.wirelessPkg && d.wlanClients ? `<div><button class="small" data-clients="${esc(d.id)}" title="Klappt die WLAN-Verbindungen dieses Geräts auf bzw. zu (SSID, Band, Signal, Rate, Dauer, MAC, IP). Wird jede Minute aktualisiert. Ändert nichts.">${openClients.has(d.id) ? '▾' : '▸'} ${d.wlanClients.length} Client${d.wlanClients.length === 1 ? '' : 's'}</button>${d.wlanClientsError ? ` <span class="badge b-warn" title="${esc(d.wlanClientsError)}">alt</span>` : ''}</div>` : ''}</td>
     <td>${uptime(d.uptime)}</td>
@@ -1203,8 +1206,8 @@ function render() {
   const ds = data.devices || [];
   const list = ds.filter(d => !q || JSON.stringify(d).toLowerCase().includes(q));
   $('#rows').innerHTML = list.map(d => row(d) + (openClients.has(d.id)
-    ? `<tr class="sub"><td></td><td colspan="9"><div class="wrap" style="margin:0 0 6px">${clientsTable((d.wlanClients || []).slice().sort((a, b) => (b.signal || 0) - (a.signal || 0)), false)}</div></td></tr>` : '')).join('')
-    || '<tr><td colspan="10" class="mute">Noch keine Geräte gefunden.</td></tr>';
+    ? `<tr class="sub"><td></td><td colspan="8"><div class="wrap" style="margin:0 0 6px">${clientsTable((d.wlanClients || []).slice().sort((a, b) => (b.signal || 0) - (a.signal || 0)), false)}</div></td></tr>` : '')).join('')
+    || '<tr><td colspan="9" class="mute">Noch keine Geräte gefunden.</td></tr>';
   const n6 = ds.filter(d => major(d.version) === '6').length;
   const n7 = ds.filter(d => major(d.version) === '7').length;
   const nUpd = ds.filter(d => d.currentFirmware && d.upgradeFirmware && d.currentFirmware !== d.upgradeFirmware).length;

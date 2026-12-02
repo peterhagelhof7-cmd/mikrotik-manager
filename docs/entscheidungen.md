@@ -702,3 +702,6 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
 - Der Knopf „← Geräte“ auf der Detailseite hat die Schriftgröße des Gerätenamens (20 px, fett).
 - API-Fehler in der Geräteliste stehen einzeilig (gekürzt) in der Zelle; ein Klick zeigt die
   ganze Meldung umbrochen. Vorher erzwang eine lange Meldung seitliches Scrollen.
+- Geräteliste ohne Spalte „Firmware“ (zu breit): Die Spalte RouterOS zeigt je Gerät eine Zeile
+  „Firmware aktuell“, „Firmware veraltet“ (Badge, Versionen im Tooltip) oder „keine Firmware“
+  (kein RouterBOARD, z. B. CHR). Ohne gelesene Daten bleibt die Zeile leer.
