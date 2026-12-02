@@ -693,3 +693,12 @@ Entscheidung (bridgeshare.go): je VLAN genau ein Eintrag.
   …“ und warnt dafür nicht vor Switch-Ports (sie laufen über keinen).
 Am Gerät teilweise getestet (11/2026); offen: Router erneut ausrollen, während
 WLAN-Schnittstellen im Router-Eintrag stehen.
+
+## 2026-12-02 – Oberfläche: lange Listen einklappen, Zurück-Knopf, API-Fehler
+
+- Konfig-Historie und „Am Gerät selbst“ auf der Detailseite zeigen nur die neuesten 10
+  Einträge; der Knopf „Verlauf ausklappen“ zeigt den Rest (wie bisher höchstens 150 bzw. 200).
+  Der Zustand gilt je Liste und wird beim Öffnen einer anderen Detailseite zurückgesetzt.
+- Der Knopf „← Geräte“ auf der Detailseite hat die Schriftgröße des Gerätenamens (20 px, fett).
+- API-Fehler in der Geräteliste stehen einzeilig (gekürzt) in der Zelle; ein Klick zeigt die
+  ganze Meldung umbrochen. Vorher erzwang eine lange Meldung seitliches Scrollen.

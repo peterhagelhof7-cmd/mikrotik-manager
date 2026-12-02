@@ -71,6 +71,9 @@ footer{color:var(--muted);font-size:12px;padding:16px;text-align:center}
 nav.tabs[hidden]{display:none}
 a.devlink{color:var(--fg);text-decoration:none;font-weight:700}a.devlink:hover{text-decoration:underline;color:var(--link)}
 .dhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.dhead h2{margin:0;font-size:20px}
+button.dback{font-size:20px;font-weight:700;padding:6px 16px}
+button.apierr{display:block;max-width:260px;margin:2px 0 0;padding:0;background:none;border:0;color:var(--muted);font-size:12px;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.apierr.open{white-space:normal;overflow-wrap:anywhere;max-width:340px}button.apierr:hover{color:var(--fg)}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 16px;margin-top:10px}
 .kv div span{display:block;color:var(--muted);font-size:12px}
 .portrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
@@ -448,7 +451,7 @@ function row(d) {
     <td>${esc(d.wirelessPkg || '')}${axBoard(d) && d.wirelessPkg !== 'wifi' ? ' <span class="badge b-warn" title="Gerät ohne passendes WLAN-Paket (braucht wifi-qcom oder wifi-mediatek) – kein WLAN. Reparatur: Knopf „WLAN“ → „Umstellung prüfen“.">kein WLAN – Paket fehlt</span>' : ''}${central && central.enabled && (central.devices || []).includes(d.id) ? ' <span class="badge b-ok" title="WLAN wird zentral verwaltet (Tab „Zentrale WLAN-Verwaltung“).">zentral</span>' : ''}
       ${d.wirelessPkg && d.wlanClients ? `<div><button class="small" data-clients="${esc(d.id)}" title="Klappt die WLAN-Verbindungen dieses Geräts auf bzw. zu (SSID, Band, Signal, Rate, Dauer, MAC, IP). Wird jede Minute aktualisiert. Ändert nichts.">${openClients.has(d.id) ? '▾' : '▸'} ${d.wlanClients.length} Client${d.wlanClients.length === 1 ? '' : 's'}</button>${d.wlanClientsError ? ` <span class="badge b-warn" title="${esc(d.wlanClientsError)}">alt</span>` : ''}</div>` : ''}</td>
     <td>${uptime(d.uptime)}</td>
-    <td title="${esc(d.apiError)}">${st}${credTag}${d.apiError ? `<div class="hint">${esc(d.apiError)}</div>` : ''}${d.hostKeyChanged ? `<div><span class="badge b-bad" title="Das Gerät meldet sich per SSH mit einem anderen Schlüssel als beim ersten Kontakt (${esc(d.hostKeyChanged)}). Backups, Updates und Rollback sind deshalb gesperrt.">SSH-Schlüssel geändert</span> <button class="small" data-hostkey="${esc(d.id)}" title="Nach Rückfrage: übernimmt genau diesen neuen SSH-Schlüssel des Geräts. Nur wählen, wenn das Gerät neu aufgesetzt wurde (Netinstall, Werksreset). Ändert nichts auf dem Gerät.">SSH-Schlüssel übernehmen</button></div>` : ''}</td>
+    <td title="${esc(d.apiError)}">${st}${credTag}${d.apiError ? `<button class="apierr ${openErr.has(d.id) ? 'open' : ''}" data-apierr="${esc(d.id)}" title="${openErr.has(d.id) ? 'Klicken: wieder einzeilig' : 'Klicken: ganze Meldung anzeigen'}">${openErr.has(d.id) ? '▾' : '▸'} ${esc(d.apiError)}</button>` : ''}${d.hostKeyChanged ? `<div><span class="badge b-bad" title="Das Gerät meldet sich per SSH mit einem anderen Schlüssel als beim ersten Kontakt (${esc(d.hostKeyChanged)}). Backups, Updates und Rollback sind deshalb gesperrt.">SSH-Schlüssel geändert</span> <button class="small" data-hostkey="${esc(d.id)}" title="Nach Rückfrage: übernimmt genau diesen neuen SSH-Schlüssel des Geräts. Nur wählen, wenn das Gerät neu aufgesetzt wurde (Netinstall, Werksreset). Ändert nichts auf dem Gerät.">SSH-Schlüssel übernehmen</button></div>` : ''}</td>
     <td>${jobCell(d)}</td>
     <td><button class="small" data-upd="${esc(d.id)}" ${lock(d)} title="Nach Rückfrage: speichert ein Backup auf dem Manager, installiert eine neuere RouterOS-Version (falls vorhanden) und danach die RouterBOARD-Firmware. Das Gerät startet dabei ein- bis zweimal neu (je ca. 1–2 Minuten offline).">Update</button> <button class="small" data-reboot="${esc(d.id)}" ${lock(d)} title="Nach Rückfrage: startet das Gerät neu (ca. 1–2 Minuten offline) und prüft, dass es wieder erreichbar ist.">Neustart</button>
       <button class="small" data-cred="${esc(d.id)}" title="Öffnet einen Dialog für eigene Zugangsdaten nur dieses Geräts. Ändert nichts auf dem Gerät.">Login</button> <button class="small" data-poll="${esc(d.id)}" title="Liest das Gerät sofort neu aus (Version, Firmware, Status). Ändert nichts auf dem Gerät.">↻</button>
@@ -1137,6 +1140,7 @@ function renderJobs() {
 
 // --- WLAN-Clients ---
 const openClients = new Set(); // aufgeklappte Gerätezeilen
+const openErr = new Set(); // aufgeklappte API-Fehlermeldungen
 let clientSort = {key: 'device', dir: 1};
 function dur(s) {
   if (!s) return '';
@@ -1290,6 +1294,7 @@ Das Gerät startet dabei ein- bis zweimal neu.`)) return;
     if (!confirm(`${d.identity} jetzt neu starten?`)) return;
     await api('POST', '/api/reboot', {ids: [d.id]}); flash('Neustart gestartet'); load();
   }
+  if (b.dataset.apierr) { const id = b.dataset.apierr; openErr.has(id) ? openErr.delete(id) : openErr.add(id); render(); }
   if (b.dataset.clients) { const id = b.dataset.clients; openClients.has(id) ? openClients.delete(id) : openClients.add(id); render(); }
   if (b.dataset.set) settingsDialog(dev(b.dataset.set));
   if (b.dataset.wlan) wlanDialog(dev(b.dataset.wlan));
@@ -1431,7 +1436,7 @@ function openDetail(id) {
       <div class="card"><h3>Backups auf dem Manager</h3><div id="dBak"></div></div>
       <div class="card"><div class="dhead"><h3 style="margin:0">Dateien auf dem Gerät</h3><button class="small" data-dx="files" title="Liest die Dateiliste neu vom Gerät. Ändert nichts.">↻ neu lesen</button></div><div id="dFiles"><div class="hint">lese Dateien …</div></div></div>`;
     window.scrollTo(0, 0);
-    parentHtml = ''; ipsHtml = ''; loadParent(); loadAddrs(); loadPorts(); loadWan(); loadHist(); loadFiles(); loadWlan(); loadWwan(); loadUsers();
+    parentHtml = ''; ipsHtml = ''; histData = null; moreOpen.delete('hist'); moreOpen.delete('dev'); loadParent(); loadAddrs(); loadPorts(); loadWan(); loadHist(); loadFiles(); loadWlan(); loadWwan(); loadUsers();
   }
   renderDetail();
   clearInterval(detailTimer);
@@ -1461,7 +1466,7 @@ function renderDetail() {
     ['Laufzeit', uptime(d.uptime) || '–'], ['CPU / RAM', `${d.cpuLoad ?? '–'} % · ${d.totalMem ? Math.round((d.totalMem - d.freeMem) / d.totalMem * 100) + ' % belegt' : '–'}`],
     ['Flash', d.totalHdd ? `${Math.round((d.totalHdd - d.freeHdd) / d.totalHdd * 100)} % belegt<div class="hint">${(d.freeHdd / 1048576).toFixed(1)} von ${(d.totalHdd / 1048576).toFixed(1)} MB frei</div>` : '–'],
     ['WLAN-Paket', esc(d.wirelessPkg || '–')], ['zuletzt gesehen', esc(ago(d.lastSeen))]];
-  $('#dHead').innerHTML = `<div class="dhead"><button class="small" data-dx="back" title="Zurück zur Geräteliste.">← Geräte</button>
+  $('#dHead').innerHTML = `<div class="dhead"><button class="dback" data-dx="back" title="Zurück zur Geräteliste.">← Geräte</button>
       <span class="dot ${online(d) ? 'on' : 'off'}"></span><h2>${esc(d.identity || d.ip)}</h2>${st}${d.hostKeyChanged ? ' <span class="badge b-bad">SSH-Schlüssel geändert</span>' : ''}</div>
     ${d.apiError ? `<div class="hint" style="color:#f0a0a0;margin-top:6px">${esc(d.apiError)}</div>` : ''}
     <div id="dParent" class="hint" style="margin-top:6px;color:var(--fg)">${parentHtml}</div>
@@ -1623,6 +1628,23 @@ async function loadFiles() {
 function diffHtml(lines) {
   return lines.map(l => l.op === '…' ? `<span class="gap">${l.text ? esc(l.text) : '⋯'}</span>` : `<span class="${l.op === '+' ? 'add' : l.op === '-' ? 'del' : ''}">${esc(l.op + ' ' + l.text)}</span>`).join('\n');
 }
+// Lange Listen (Konfig-Historie, Am Gerät selbst, Audit-Log): nur die neuesten
+// MORE_N, der Rest per Knopf „Verlauf ausklappen“. Zustand je Liste gemerkt.
+const MORE_N = 10;
+const moreOpen = new Set();
+const moreRender = {hist: renderHist, dev: renderHist};
+const moreSlice = (key, list, max) => list.slice(0, moreOpen.has(key) ? max : MORE_N);
+function moreBtn(key, total, max) {
+  if (total <= MORE_N) return '';
+  const n = Math.min(total, max) - MORE_N;
+  return `<div class="btns" style="justify-content:flex-start;margin-top:6px"><button class="small" data-more="${key}" title="Zeigt alle Einträge bzw. wieder nur die neuesten ${MORE_N}. Ändert nichts.">${moreOpen.has(key) ? '▴ Verlauf einklappen' : `▾ Verlauf ausklappen (${n} weitere)`}</button></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-more]'); if (!b) return;
+  const k = b.dataset.more; moreOpen.has(k) ? moreOpen.delete(k) : moreOpen.add(k);
+  if (moreRender[k]) moreRender[k]();
+});
+let histData = null;
 async function loadHist() {
   const id = detailId;
   try {
@@ -1630,18 +1652,21 @@ async function loadHist() {
     if (!r.ok) throw new Error(await r.text());
     const h = await r.json();
     if (id !== detailId) return;
-    // Manager-Aktionen und Konfig-Unterschiede gemeinsam nach Zeit
-    const items = (h.manager || []).map(e => ({t: new Date(e.time), html: `<div class="${e.ok ? 'ok' : 'bad'}"><b>${esc(e.user)}</b> · ${esc(e.action)}${e.detail ? ` <span class="mute">– ${esc(e.detail)}</span>` : ''}${e.ok ? '' : ` <span class="badge b-bad">Fehler</span><div class="hint" style="color:#f0a0a0;white-space:normal">${esc(e.error || '')}</div>`}<div class="hint">${new Date(e.time).toLocaleString('de-DE')}</div></div>`}))
+    histData = h; renderHist();
+  } catch (e) { $('#dHist').innerHTML = `<div class="hint" style="color:#f0a0a0">Verlauf nicht lesbar: ${esc(e.message)}</div>`; }
+}
+function renderHist() {
+  const h = histData; if (!h || !$('#dHist')) return;
+  const items = (h.manager || []).map(e => ({t: new Date(e.time), html: `<div class="${e.ok ? 'ok' : 'bad'}"><b>${esc(e.user)}</b> · ${esc(e.action)}${e.detail ? ` <span class="mute">– ${esc(e.detail)}</span>` : ''}${e.ok ? '' : ` <span class="badge b-bad">Fehler</span><div class="hint" style="color:#f0a0a0;white-space:normal">${esc(e.error || '')}</div>`}<div class="hint">${new Date(e.time).toLocaleString('de-DE')}</div></div>`}))
       .concat((h.config || []).map(c => ({t: new Date(c.time), html: `<div class="cfg"><b>Konfiguration geändert</b> <span class="badge b-ok">+${c.added}</span><span class="badge b-bad">−${c.removed}</span>
         <div class="hint">zwischen ${esc(c.from)} und ${esc(c.to)} · ${new Date(c.time).toLocaleString('de-DE')}</div>
         ${c.tooBig ? '<div class="hint">Export zu groß für einen Zeilenvergleich – nur gezählt.</div>' : `<details><summary class="hint">Unterschied anzeigen (Passwörter maskiert)</summary><pre class="diff">${diffHtml(c.lines || [])}</pre></details>`}</div>`})))
       .sort((a, b) => b.t - a.t);
-    const dev = h.device || [];
-    $('#dHist').innerHTML = `<div class="hint" style="margin:8px 0">Über den Manager (wer hat was ausgelöst) und Konfig-Unterschiede zwischen den gespeicherten Exports (nachts und vor jeder Änderung).</div>
-      ${items.length ? `<div class="tl">${items.slice(0, 150).map(x => x.html).join('')}</div>` : '<div class="hint">noch keine Einträge</div>'}
-      <h3 style="margin-top:16px">Am Gerät selbst <span class="hint" style="font-weight:normal">(RouterOS-Verlauf, auch Winbox/WebFig/SSH – beginnt nach jedem Neustart neu)</span></h3>
-      ${h.deviceError ? `<div class="hint" style="color:#f0a0a0">nicht lesbar: ${esc(h.deviceError)}</div>` : dev.length ? `<div class="wrap"><table><thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th></tr></thead><tbody>${dev.slice(0, 200).map(x => `<tr><td class="mute" style="white-space:nowrap">${esc(x.time)}</td><td><b>${esc(x.by || '–')}</b></td><td>${esc(x.action)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="hint">keine Änderungen seit dem letzten Neustart</div>'}`;
-  } catch (e) { $('#dHist').innerHTML = `<div class="hint" style="color:#f0a0a0">Verlauf nicht lesbar: ${esc(e.message)}</div>`; }
+  const dev = h.device || [];
+  $('#dHist').innerHTML = `<div class="hint" style="margin:8px 0">Über den Manager (wer hat was ausgelöst) und Konfig-Unterschiede zwischen den gespeicherten Exports (nachts und vor jeder Änderung).</div>
+    ${items.length ? `<div class="tl">${moreSlice('hist', items, 150).map(x => x.html).join('')}</div>${moreBtn('hist', items.length, 150)}` : '<div class="hint">noch keine Einträge</div>'}
+    <h3 style="margin-top:16px">Am Gerät selbst <span class="hint" style="font-weight:normal">(RouterOS-Verlauf, auch Winbox/WebFig/SSH – beginnt nach jedem Neustart neu)</span></h3>
+    ${h.deviceError ? `<div class="hint" style="color:#f0a0a0">nicht lesbar: ${esc(h.deviceError)}</div>` : dev.length ? `<div class="wrap"><table><thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th></tr></thead><tbody>${moreSlice('dev', dev, 200).map(x => `<tr><td class="mute" style="white-space:nowrap">${esc(x.time)}</td><td><b>${esc(x.by || '–')}</b></td><td>${esc(x.action)}</td></tr>`).join('')}</tbody></table></div>${moreBtn('dev', dev.length, 200)}` : '<div class="hint">keine Änderungen seit dem letzten Neustart</div>'}`;
 }
 // WLAN-Schnittstellen (nur Anzeige; ändern über den Knopf „WLAN“)
 const wlOpen = new Set();
