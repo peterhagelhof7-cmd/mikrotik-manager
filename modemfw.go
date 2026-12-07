@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-routeros/routeros/v3"
@@ -77,10 +78,30 @@ func modemFromRaw(iface string, raw map[string]string) ModemFW {
 
 // readModemFW liest den Stand eines Modems. cl wird dabei in den Async-Modus versetzt und
 // bei Zeitablauf von der Bibliothek getrennt – nur mit einer eigenen Verbindung aufrufen.
+//
+// Wie die Schnittstelle über die API heißt, ist bei diesem Befehl nicht einheitlich
+// (Chateau LTE18 mit EG18-EA, RouterOS 7: „unknown parameter numbers“). Daher nacheinander
+// .id, interface und numbers – bis das Gerät die Angabe annimmt.
 func readModemFW(ctx context.Context, cl *routeros.Client, iface string) ModemFW {
 	ctx, cancel := context.WithTimeout(ctx, modemReadTime)
 	defer cancel()
-	l, err := cl.ListenArgsContext(ctx, []string{"/interface/lte/firmware-upgrade", "=numbers=" + iface})
+	var args []string
+	if r, err := cl.RunContext(ctx, "/interface/lte/print", "?name="+iface, "=.proplist=.id"); err == nil && len(r.Re) > 0 && r.Re[0].Map[".id"] != "" {
+		args = append(args, "=.id="+r.Re[0].Map[".id"])
+	}
+	args = append(args, "=interface="+iface, "=numbers="+iface)
+	var m ModemFW
+	for _, a := range args {
+		m = listenModemFW(ctx, cl, iface, a)
+		if !strings.Contains(m.Err, "unknown parameter") {
+			return m
+		}
+	}
+	return m
+}
+
+func listenModemFW(ctx context.Context, cl *routeros.Client, iface, arg string) ModemFW {
+	l, err := cl.ListenArgsContext(ctx, []string{"/interface/lte/firmware-upgrade", arg})
 	if err != nil {
 		return ModemFW{Iface: iface, Err: err.Error()}
 	}
@@ -159,6 +180,31 @@ func (p *Poller) CheckModems(ctx context.Context, id string) ([]ModemFW, error) 
 // modemDue: Steht die tägliche Prüfung an?
 func modemDue(d Device, now time.Time) bool {
 	return len(d.LTE) > 0 && now.Sub(d.ModemAt) >= modemCheckEvery
+}
+
+// modemRetried: Geräte, deren fehlerhafter Stand seit dem Programmstart schon neu gelesen wurde.
+var modemRetried sync.Map
+
+// modemDueNow: wie modemDue; zusätzlich einmal nach dem Programmstart, wenn der gespeicherte
+// Stand ein Fehler ist – ein neuer Manager-Stand kann ihn behoben haben.
+func modemDueNow(id string, d Device, now time.Time) bool {
+	if modemDue(d, now) {
+		return true
+	}
+	if len(d.LTE) == 0 || !modemHasErr(d.Modem) {
+		return false
+	}
+	_, done := modemRetried.LoadOrStore(id, true)
+	return !done
+}
+
+func modemHasErr(l []ModemFW) bool {
+	for _, m := range l {
+		if m.Err != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // --- Aktualisieren ---

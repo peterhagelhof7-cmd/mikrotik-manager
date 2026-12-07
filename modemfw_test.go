@@ -56,3 +56,18 @@ func TestModemUpgradeScript(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestModemDueNowRetriesErrorOnce(t *testing.T) {
+	now := time.Now()
+	d := Device{LTE: []string{"lte1"}, ModemAt: now, Modem: []ModemFW{{Iface: "lte1", Err: "unknown parameter numbers"}}}
+	if !modemDueNow("retry-test", d, now) {
+		t.Fatal("Fehlerstand muss nach dem Start einmal fällig sein")
+	}
+	if modemDueNow("retry-test", d, now) {
+		t.Fatal("nur einmal je Programmstart")
+	}
+	ok := Device{LTE: []string{"lte1"}, ModemAt: now, Modem: []ModemFW{{Iface: "lte1", Installed: "A", Latest: "A"}}}
+	if modemDueNow("retry-ok", ok, now) {
+		t.Fatal("ohne Fehler nicht vorzeitig fällig")
+	}
+}
