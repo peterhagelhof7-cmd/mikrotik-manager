@@ -713,3 +713,11 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
   Die PIN-Sperre der SIM selbst (PIN-Abfrage, PUK) kann RouterOS nicht ändern: Sie muss vorher
   z. B. im Handy abgeschaltet werden, sonst kommt LTE nicht hoch und der Wächter rollt zurück.
   Meldet das Modem danach „PIN required“, sagt die Vorschau das ausdrücklich.
+- LTE-Modem-Firmware (`/interface lte firmware-upgrade`): eigener Update-Weg neben RouterOS und
+  RouterBOARD-Firmware. Gelesen einmal am Tag je LTE-Schnittstelle (das Gerät fragt dafür bei
+  MikroTik nach), nach Fehler nach 1 h erneut, und auf Knopfdruck. Der Befehl ist kein print und
+  kann streamen: Lesen per Listen auf eigener Verbindung, Abbruch sobald installiert und
+  verfügbar bekannt (höchstens 60 s). Die Feldnamen unterscheiden sich je Modem, deshalb gehen
+  mehrere Namen und die Rohfelder werden mit angezeigt. Aktualisieren als Job: Backup, dann der
+  Upgrade-Befehl per /execute – er läuft auf dem Gerät weiter, wenn mit LTE die Verbindung zum
+  Manager wegfällt –, danach warten (höchstens 25 min), bis das Modem die neue Version meldet.
