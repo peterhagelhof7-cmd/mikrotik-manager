@@ -839,7 +839,11 @@ function renderCentralResult(rows) {
     catch (e) { $('#cMsg').textContent = '❌ ' + e.message; run.disabled = false; }
   };
 }
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.pvlan) portVlanChange(e.target); });
+document.addEventListener('change', e => {
+  if (!e.target.dataset) return;
+  if (e.target.dataset.pvlan) portVlanChange(e.target);
+  if (e.target.dataset.pstate || e.target.dataset.ppoe) portStateChange(e.target);
+});
 document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'tabNet') setTimeout(netOpen, 0);
   document.querySelectorAll('.tabs [data-tab]').forEach(x => { x.classList.toggle('active', x === b); $('#' + x.dataset.tab).hidden = x !== b; });
@@ -1575,6 +1579,16 @@ async function portVlanChange(sel) {
   box.hidden = false;
   previewChange(box, {close() { box.hidden = true; loadPorts(true); }}, d, v ? `${port}: VLAN ${v} ungetaggt` : `${port}: zurück in die Bridge`, {action: 'portvlan', port, portVlan: v});
 }
+// Port an/aus oder PoE-Ausgang: Vorschau wie beim Port-VLAN
+function portStateChange(sel) {
+  const d = detailDev(); if (!d) return;
+  const box = $('#dPortPlan'), req = {action: 'port'};
+  let label;
+  if (sel.dataset.pstate) { req.port = sel.dataset.pstate; req.portOn = sel.value === 'on'; label = `${req.port}: ${req.portOn ? 'einschalten' : 'ausschalten'}`; }
+  else { req.port = sel.dataset.ppoe; req.poeOut = sel.value; label = `${req.port}: PoE-Ausgang ${sel.value === 'off' ? 'aus' : 'an'}`; }
+  box.hidden = false;
+  previewChange(box, {close() { box.hidden = true; loadPorts(true); }}, d, label, req);
+}
 async function loadPorts(quiet) {
   const id = detailId;
   try {
@@ -1582,21 +1596,28 @@ async function loadPorts(quiet) {
     if (!r.ok) throw new Error(await r.text());
     const ps = await r.json();
     if (id !== detailId) return;
-    if (quiet && (!$('#dPortPlan').hidden || (document.activeElement && document.activeElement.dataset.pvlan))) return;
+    if (quiet && (!$('#dPortPlan').hidden || (document.activeElement && (document.activeElement.dataset.pvlan || document.activeElement.dataset.pstate || document.activeElement.dataset.ppoe)))) return;
     if (!portVlans || portVlans.id !== id) { const v = await fetch(`/api/devices/${encodeURIComponent(id)}/port-vlans`, {cache: 'no-store'}); portVlans = v.ok ? Object.assign(await v.json(), {id}) : {id, vlans: [], router: false}; }
     const dv = detailDev(), pvLock = !dv || portVlans.router || !wwAdmin(dv) || (dv.job && dv.job.running) || dv.cloudUrl;
     const pvTitle = portVlans.router ? 'Die Ports des Routers werden im Tab Router eingestellt.' : dv && dv.cloudUrl ? 'Wird von der Cloud verwaltet, hier nur lesen und sichern.' : 'Bridge = Port bleibt in der Hauptbridge. VLAN = Port wandert in eine eigene Bridge, das VLAN liegt dort ungetaggt an. Auswahl zeigt erst eine Vorschau. VLANs kommen aus dem Tab Router.';
     const pvCell = p => { if (!p.bridge) return '<span class="mute" title="Port hängt an keiner Bridge.">–</span>'; const m = /^bridge-vlan(\d+)$/.exec(p.bridge), cur = m ? parseInt(m[1], 10) : 0, l = [{id: 0, label: 'Bridge'}].concat(portVlans.vlans || []); if (!l.some(x => x.id === cur)) l.push({id: cur, label: `VLAN ${cur} (am Router nicht eingerichtet)`}); return `<select data-pvlan="${esc(p.name)}" ${pvLock ? 'disabled' : ''} style="width:auto" title="${esc(pvTitle)}">${l.map(x => opt(x.id, cur, x.label)).join('')}</select>`; };
+    // Port an/aus: am Router über den Tab Router; PoE geht überall (Uplink sperrt der Manager)
+    const busyLock = !dv || !wwAdmin(dv) || (dv.job && dv.job.running) || dv.cloudUrl;
+    const stLock = busyLock || portVlans.router;
+    const stTitle = portVlans.router ? 'Die Ports des Routers werden im Tab Router ein- und ausgeschaltet (Rolle „Aus“).' : dv && dv.cloudUrl ? 'Wird von der Cloud verwaltet, hier nur lesen und sichern.' : 'Port ein- oder ausschalten. Zeigt erst eine Vorschau; der Uplink ist gesperrt.';
+    const stCell = p => `<select data-pstate="${esc(p.name)}" ${stLock ? 'disabled' : ''} style="width:auto" title="${esc(stTitle)}">${opt('on', p.disabled ? 'off' : 'on', 'an')}${opt('off', p.disabled ? 'off' : 'on', 'aus')}</select>`;
+    const poeSel = p => { const l = [['auto-on', 'an (auto)'], ['off', 'aus']]; if (p.poe === 'forced-on') l.unshift(['forced-on', 'an (forced-on)']); return `<select data-ppoe="${esc(p.name)}" ${busyLock ? 'disabled' : ''} style="width:auto" title="PoE-Ausgang ein- oder ausschalten. Zeigt erst eine Vorschau; der Uplink ist gesperrt. forced-on lässt sich hier nicht einstellen (speist auch Geräte ohne PoE).">${l.map(([v, t]) => opt(v, p.poe, t)).join('')}</select>`; };
     $('#dPortsAt').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE') + ' · alle 15 s neu';
     if (!ps.length) { $('#dPorts').innerHTML = '<div class="hint">keine Ethernet-Ports</div>'; return; }
     const hasPoe = ps.some(p => p.poe);
     $('#dPorts').innerHTML = `<div class="portrow">${ps.map(p => `<div class="port ${portClass(p)}${p.sfp ? ' sfp' : ''}" title="${esc(p.name + (p.comment ? ' – ' + p.comment : '') + ': ' + portState(p))}"><i></i>${esc(p.name)}</div>`).join('')}</div>
-      <div class="wrap"><table><thead><tr><th>Port</th><th>Kommentar</th><th>Status</th><th>Bridge</th><th>Untagged VLAN</th>${hasPoe ? '<th>PoE-Ausgang</th><th>PoE-Cycle</th>' : ''}<th>MAC</th></tr></thead><tbody>${ps.map(p => `<tr>
+      <div class="wrap"><table><thead><tr><th>Port</th><th>Kommentar</th><th>Status</th><th>an/aus</th><th>Bridge</th><th>Untagged VLAN</th>${hasPoe ? '<th>PoE-Ausgang</th><th>PoE-Cycle</th>' : ''}<th>MAC</th></tr></thead><tbody>${ps.map(p => `<tr>
         <td><b>${esc(p.name)}</b>${p.sfp ? ' <span class="badge b-mute">SFP</span>' : ''}</td><td>${esc(p.comment || '')}</td>
         <td>${p.disabled ? '<span class="mute">deaktiviert</span>' : p.link ? `<span style="color:var(--ok)">● Link</span> ${esc(p.rate || '')}${p.duplex === 'half' ? ' <span class="badge b-warn">Halbduplex</span>' : ''}` : '<span class="mute">○ kein Link</span>'}</td>
+        <td>${stCell(p)}</td>
         <td>${esc(p.bridge || '–')}</td>
         <td>${pvCell(p)}</td>
-        ${hasPoe ? `<td>${!p.poe ? '<span class="mute">–</span>' : p.poeUsed ? `<span style="color:#f0a0a0">● versorgt${p.poeWatt ? ' · ' + esc(p.poeWatt) + ' W' : ''}</span>${p.link ? '' : ' <span class="badge b-bad">kein Link</span>'}` : `<span class="mute">${esc(p.poe)}${p.poeState ? ' · ' + esc(p.poeState) : ''}</span>`}</td>` : ''}
+        ${hasPoe ? `<td>${p.poe ? poeSel(p) + ' ' : ''}${!p.poe ? '<span class="mute">–</span>' : p.poeUsed ? `<span style="color:#f0a0a0">● versorgt${p.poeWatt ? ' · ' + esc(p.poeWatt) + ' W' : ''}</span>${p.link ? '' : ' <span class="badge b-bad">kein Link</span>'}` : `<span class="mute">${esc(p.poe)}${p.poeState ? ' · ' + esc(p.poeState) : ''}</span>`}</td>` : ''}
         ${hasPoe ? `<td>${p.poe && p.poe !== 'off' && dv && wwAdmin(dv) ? `<button class="small" data-poeport="${esc(p.name)}" ${dv ? lock(dv) : ''} title="Nach Rückfrage: PoE an diesem Port aus, 10 Sekunden warten, wieder an. Das Gerät dahinter startet neu.">Cycle</button>` : ''}</td>` : ''}
         <td class="mono mute">${esc(p.mac || '')}</td></tr>`).join('')}</tbody></table></div>`;
   } catch (e) { if (!quiet || !$('#dPorts .portrow')) $('#dPorts').innerHTML = `<div class="hint" style="color:#f0a0a0">Ports nicht lesbar: ${esc(e.message)}</div>`; }
