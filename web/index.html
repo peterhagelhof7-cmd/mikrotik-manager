@@ -899,7 +899,9 @@ function rPortRow(x, lte) {
   let more = '';
   if (wan && type === 'ipoe') more = f('address', 'IP-Adresse', x.address) + f('mask', 'Netzmaske', x.mask) + f('gateway', 'Gateway', x.gateway) + f('dns', 'DNS', x.dns);
   if (wan && type === 'pppoe') more = f('user', 'Benutzername', x.user) + f('secret', 'Passwort' + (x.secretSet ? ' (hinterlegt, leer = behalten)' : ''), '', 'type="password"');
-  if (wan && type === 'wwan') more = f('secret', 'PIN' + (x.secretSet ? ' (hinterlegt, leer = behalten)' : ' (leer = keine)'), '', 'type="password" inputmode="numeric" maxlength="8"') + f('apn', 'APN (leer = automatisch)', x.apn);
+  if (wan && type === 'wwan') more = f('secret', 'PIN' + (x.secretSet ? ' (hinterlegt, leer = behalten)' : x.clearPin ? ' (gelöscht – wird beim Ausrollen am Gerät entfernt)' : ' (leer = keine)'), '', 'type="password" inputmode="numeric" maxlength="8"')
+    + (x.secretSet ? `<div style="align-self:end"><label style="display:flex;gap:6px;align-items:center;margin:0" title="Löscht die PIN auf dem Manager und entfernt sie beim nächsten Ausrollen auch am Gerät. Die PIN-Abfrage der SIM muss dann abgeschaltet sein (z. B. im Handy), sonst kommt LTE nicht hoch und das Gerät rollt nach 5 Minuten zurück."><input type="checkbox" data-pindel style="width:auto"> PIN löschen</label></div>` : '')
+    + f('apn', 'APN (leer = automatisch)', x.apn);
   return `<tr data-port="${esc(x.name)}" data-lte="${lte ? '1' : ''}"><td><b>${esc(x.name)}</b></td>
     <td><select data-r="role" title="Aufgabe dieses Ports.">${roles.map(([v, l]) => opt(v, role, l)).join('')}</select></td>
     <td><select data-r="type" ${wan ? '' : 'disabled'} title="Art der Internetverbindung. Bei Access ohne Bedeutung.">${types.map(([v, l]) => opt(v, type, l)).join('')}</select></td>
@@ -935,6 +937,7 @@ function collectRouter() {
     const name = tr.dataset.port, x = {name}, more = document.querySelector(`#rPorts tr[data-more="${CSS.escape(name)}"]`);
     for (const e of tr.querySelectorAll('[data-r]')) x[e.dataset.r] = e.value.trim();
     if (more) for (const e of more.querySelectorAll('[data-r]')) x[e.dataset.r] = e.value.trim();
+    if (more && more.querySelector('[data-pindel]:checked') && !x.secret) x.secret = '-';
     const old = ((routerData.cfg.ports || []).find(p => p.name === name) || {});
     if (x.role !== 'access' && x.role !== 'off') for (const k of ['address', 'mask', 'gateway', 'dns', 'user', 'apn']) if (x[k] === undefined) x[k] = old[k] || '';
     x.secretSet = !!old.secretSet;
@@ -1784,7 +1787,7 @@ function renderWwan(d, w) {
       <div><label for="wwApn" style="margin:0">APN <span class="hint">(leer = automatisch)</span></label><input id="wwApn" ${adm ? '' : 'disabled'} value="${esc(c.apn || '')}" maxlength="64" title="Zugangspunkt des Mobilfunkanbieters; meist automatisch."></div>
       ${ltes.map(n => `<div><label style="margin:0">SIM-PIN ${esc(n)} ${(c.pinSet || {})[n] ? '<span class="badge b-ok">hinterlegt</span>' : '<span class="badge b-mute">keine</span>'}</label>
         <input data-pin="${esc(n)}" ${adm ? '' : 'disabled'} type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="${(c.pinSet || {})[n] ? 'unverändert lassen' : '4–8 Ziffern'}" title="PIN der SIM in ${esc(n)} – wird verschlüsselt auf dem Manager gespeichert und beim Ausrollen gesetzt.">
-        ${(c.pinSet || {})[n] ? `<label style="display:flex;gap:6px;align-items:center;margin:4px 0 0"><input type="checkbox" data-pindel="${esc(n)}" ${adm ? '' : 'disabled'} style="width:auto"> PIN löschen</label>` : ''}</div>`).join('')}
+        ${(c.pinSet || {})[n] ? `<label style="display:flex;gap:6px;align-items:center;margin:4px 0 0" title="Löscht die PIN auf dem Manager. War sie schon ausgerollt, entfernt „Vorschau &amp; ausrollen“ sie auch am Gerät – die PIN-Abfrage der SIM muss dann abgeschaltet sein (z. B. im Handy)."><input type="checkbox" data-pindel="${esc(n)}" ${adm ? '' : 'disabled'} style="width:auto"> PIN löschen</label>` : ''}</div>`).join('')}
     </div>
     <div class="btns" style="justify-content:flex-start" ${adm ? '' : 'hidden'}>
       <button class="small" data-dx="wwsave" title="Speichert Netz, APN und PIN auf dem Manager. Ändert nichts am Gerät.">Speichern</button>

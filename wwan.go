@@ -464,6 +464,10 @@ func planWwanState(s *wwanState, id string, c WwanCfg, pins map[string]string, a
 			if applied[l] != hashes[l] {
 				d = append(d, "SIM-PIN für "+l+" setzen")
 			}
+		} else if applied[l] != "" {
+			// früher ausgerollt, im Manager gelöscht: auch am Gerät entfernen
+			d = append(d, "SIM-PIN für "+l+" am Gerät entfernen")
+			p.Warn = append(p.Warn, "Ohne PIN muss die PIN-Abfrage der SIM in "+l+" abgeschaltet sein (z. B. im Handy) – sonst kommt LTE nicht hoch und das Gerät rollt nach 5 Minuten zurück.")
 		}
 	}
 	for l := range pins {
@@ -491,7 +495,7 @@ func planWwanState(s *wwanState, id string, c WwanCfg, pins map[string]string, a
 	p.Warn = append(p.Warn,
 		"Das Gerät wird Router: Clients im LAN bekommen neue Adressen aus "+net+" – Geräte mit fester Adresse im alten Netz verlieren den Zugang.",
 		"Läuft die Verwaltung bisher über das LAN, geht sie danach über LTE (WireGuard-Tunnel zum Manager).")
-	p.Apply = wwanScript(s, c, pins)
+	p.Apply = wwanScript(s, c, pins, applied)
 	p.wwanPins = hashes
 	return p
 }
@@ -504,7 +508,8 @@ func prefixAll(pre string, l []string) []string {
 	return out
 }
 
-func wwanScript(s *wwanState, c WwanCfg, pins map[string]string) string {
+// applied: zuletzt ausgerollte PIN-Hashes – eine dort bekannte, inzwischen gelöschte PIN wird entfernt.
+func wwanScript(s *wwanState, c WwanCfg, pins map[string]string, applied map[string]string) string {
 	gw := fmt.Sprintf("%s.%d", c.Prefix, wwanHost)
 	br := q(s.bridge)
 	cm := q(wwanComment)
@@ -514,6 +519,8 @@ func wwanScript(s *wwanState, c WwanCfg, pins map[string]string) string {
 	for _, l := range s.ltes {
 		if pin, ok := pins[l]; ok {
 			b.WriteString(try("/interface lte set [find name=" + q(l) + "] pin=" + q(pin)))
+		} else if applied[l] != "" {
+			b.WriteString(try("/interface lte set [find name=" + q(l) + "] pin=\"\""))
 		}
 	}
 	if c.APN != "" {

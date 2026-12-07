@@ -55,9 +55,12 @@ type RouterPort struct {
 	Gateway   string `json:"gateway,omitempty"`
 	DNS       string `json:"dns,omitempty"`
 	User      string `json:"user,omitempty"`
-	APN       string `json:"apn,omitempty"` // leer = automatisch
-	Secret    string `json:"secret,omitempty"`
+	APN       string `json:"apn,omitempty"`    // leer = automatisch
+	Secret    string `json:"secret,omitempty"` // "-" = hinterlegte PIN löschen
 	SecretSet bool   `json:"secretSet,omitempty"`
+	// ClearPin: Die PIN wurde im Manager gelöscht – beim Ausrollen wird sie auch am Gerät
+	// entfernt (pin=""). Setzt nur der Manager; gilt, bis wieder eine PIN eingetragen wird.
+	ClearPin bool `json:"clearPin,omitempty"`
 }
 
 // RouterNet ist ein Netzwerk; das erste ist das Standard-LAN mit VLAN 1.
@@ -128,13 +131,33 @@ func (p *Poller) IsRouter(d Device) bool {
 
 func routerSecretKey(key, port string) string { return "router:" + key + ":" + port }
 
-// SaveRouter prüft und speichert. Ein leeres Secret lässt das hinterlegte stehen.
+// SaveRouter prüft und speichert. Ein leeres Secret lässt das hinterlegte stehen, "-" löscht
+// die PIN eines WWAN-Ports (auch am Gerät beim nächsten Ausrollen).
 func (p *Poller) SaveRouter(key string, c RouterCfg) (RouterCfg, error) {
 	routerMu.Lock()
 	defer routerMu.Unlock()
+	m := p.routerAll()
+	old := m[key]
+	oldPort := map[string]RouterPort{}
+	for _, x := range old.Ports {
+		oldPort[x.Name] = x
+	}
+	del := map[string]bool{}
 	for i := range c.Ports {
 		x := &c.Ports[i]
 		_, has := p.vault.Get(routerSecretKey(key, x.Name))
+		switch {
+		case x.Secret == "-":
+			if x.Type != "wwan" {
+				return c, fmt.Errorf("%s: Löschen geht nur für die PIN eines WWAN-Ports", x.Name)
+			}
+			x.Secret, has, del[x.Name] = "", false, true
+			x.ClearPin = true
+		case x.Secret != "":
+			x.ClearPin = false
+		default:
+			x.ClearPin = oldPort[x.Name].ClearPin && !has // nur der Manager setzt das Feld
+		}
 		x.SecretSet = has || x.Secret != ""
 	}
 	// Automatische Netze bearbeitet nur der Manager: was der Admin mitschickt, fällt weg,
@@ -149,11 +172,13 @@ func (p *Poller) SaveRouter(key string, c RouterCfg) (RouterCfg, error) {
 	}
 	c.AutoVLANs = nil
 	c.Ports, c.Nets = full.Ports, full.Nets[:len(c.Nets)]
-	m := p.routerAll()
-	old := m[key]
 	c.Pending = old.Pending || routerHash(old, nil) != routerHash(c, nil)
 	for i := range c.Ports {
 		x := &c.Ports[i]
+		if del[x.Name] {
+			c.Pending = true
+			p.vault.Delete(routerSecretKey(key, x.Name))
+		}
 		if x.Secret != "" {
 			c.Pending = true
 			if err := p.vault.Set(routerSecretKey(key, x.Name), Cred{User: x.User, Password: x.Secret}); err != nil {
@@ -559,6 +584,8 @@ func routerWanScript(b *strings.Builder, x RouterPort, secret string, dist int) 
 	case "wwan":
 		if secret != "" {
 			b.WriteString(try("/interface lte set [find name=" + base + "] pin=" + q(secret)))
+		} else if x.ClearPin {
+			b.WriteString(try("/interface lte set [find name=" + base + "] pin=\"\""))
 		}
 		if x.APN != "" {
 			b.WriteString(try("/interface lte apn set [find name=\"default\"] apn=" + q(x.APN)))
@@ -822,6 +849,9 @@ func routerSteps(c RouterCfg) []string {
 			if x.VLAN != "" {
 				s += ", VLAN " + x.VLAN
 			}
+			if x.Type == "wwan" && x.ClearPin && !x.SecretSet {
+				s += ", SIM-PIN am Gerät entfernen (die SIM darf dann keine PIN mehr verlangen)"
+			}
 			out = append(out, s)
 		case "access":
 			if x.VLAN != "" {
@@ -1023,9 +1053,12 @@ func routerLteProblems(c RouterCfg, secrets map[string]string, apn, ifs map[stri
 				out = append(out, fmt.Sprintf("%s: Die Schnittstelle nutzt das APN-Profil %q, der Manager setzt nur default", x.Name, v))
 			}
 		}
-		if secrets[x.Name] != "" {
-			if v := firstNonEmpty(mon[x.Name]["sim-status"], mon[x.Name]["pin-status"]); pinRejected(v) {
+		if v := firstNonEmpty(mon[x.Name]["sim-status"], mon[x.Name]["pin-status"]); pinRejected(v) {
+			switch {
+			case secrets[x.Name] != "":
 				out = append(out, fmt.Sprintf("%s: Das Modem meldet %q, die PIN wurde nicht angenommen", x.Name, v))
+			case x.ClearPin:
+				out = append(out, fmt.Sprintf("%s: Das Modem meldet %q – die SIM verlangt noch eine PIN. PIN-Abfrage der SIM abschalten (z. B. im Handy) oder wieder eine PIN eintragen", x.Name, v))
 			}
 		}
 	}
@@ -1042,7 +1075,7 @@ func readRouterLte(ctx context.Context, cl *routeros.Client, c RouterCfg, secret
 			continue
 		}
 		wwan = true
-		if secrets[x.Name] != "" {
+		if secrets[x.Name] != "" || x.ClearPin {
 			if l, err := printAll(ctx, cl, "/interface/lte/monitor", "=numbers="+x.Name, "=once="); err == nil && len(l) > 0 {
 				mon[x.Name] = l[0]
 			}

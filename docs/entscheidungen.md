@@ -705,3 +705,11 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
 - Geräteliste ohne Spalte „Firmware“ (zu breit): Die Spalte RouterOS zeigt je Gerät eine Zeile
   „Firmware aktuell“, „Firmware veraltet“ (Badge, Versionen im Tooltip) oder „keine Firmware“
   (kein RouterBOARD, z. B. CHR). Ohne gelesene Daten bleibt die Zeile leer.
+- SIM-PIN löschen (Router-Tab und WWAN-Detailseite): Löschen entfernt die PIN aus dem Tresor
+  und beim nächsten Ausrollen auch am Gerät (`/interface lte set … pin=""`). Am Gerät wird nur
+  eine PIN entfernt, die der Manager selbst gesetzt hat: WWAN über den Hash der zuletzt
+  ausgerollten PIN, Router über das Feld `clearPin`, das nur der Manager setzt und das bis zur
+  nächsten eingetragenen PIN bleibt. Eine von Hand am Gerät gesetzte PIN bleibt sonst unberührt.
+  Die PIN-Sperre der SIM selbst (PIN-Abfrage, PUK) kann RouterOS nicht ändern: Sie muss vorher
+  z. B. im Handy abgeschaltet werden, sonst kommt LTE nicht hoch und der Wächter rollt zurück.
+  Meldet das Modem danach „PIN required“, sagt die Vorschau das ausdrücklich.
