@@ -160,6 +160,8 @@ func newWeb(cfg Config, st *Store, pl *Poller, md *MNDP, v *Vault, pass string, 
 	mux.Handle("POST /api/devices/{id}/reset", w.auth(w.rec("Gerät zurückgesetzt", http.HandlerFunc(w.resetDevice))))
 	mux.Handle("POST /api/devices/{id}/files/delete", w.auth(w.rec("Dateien auf dem Gerät gelöscht", http.HandlerFunc(w.deleteDeviceFiles))))
 	mux.Handle("GET /api/devices/{id}/addresses", w.auth(http.HandlerFunc(w.deviceAddresses)))
+	mux.Handle("POST /api/devices/{id}/modem/check", w.auth(http.HandlerFunc(w.modemCheck)))
+	mux.Handle("POST /api/devices/{id}/modem/upgrade", w.auth(w.rec("Modem-Firmware-Update gestartet", http.HandlerFunc(w.modemUpgrade))))
 	mux.Handle("POST /api/devices/{id}/poe-cycle", w.auth(w.rec("PoE-Cycle gestartet", http.HandlerFunc(w.poeCycle))))
 	mux.Handle("POST /api/router", w.auth(w.rec("Router-Konfiguration gespeichert", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { w.routerSave(rw, r, "") }))))
 	mux.Handle("POST /api/cloud-move/preview", w.auth(http.HandlerFunc(w.cloudPreview)))

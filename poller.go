@@ -164,6 +164,14 @@ func (p *Poller) pollOne(ctx context.Context, id string) {
 	})
 	if len(info.LTE) > 0 {
 		p.sampleWwan(newID, info.lteRx, info.lteTx, info.Uptime)
+		// Modem-Firmware einmal am Tag – nicht während eines Jobs (z. B. des Modem-Updates)
+		if cur, ok := p.st.Get(newID); ok && modemDue(cur, time.Now()) {
+			if j, ok := p.jobs.Get(newID); ok && j.Running {
+				return
+			}
+			p.st.Update(newID, func(x *Device) { x.ModemAt = time.Now().Add(modemRetryAfter - modemCheckEvery) })
+			go p.CheckModems(p.ctx, newID)
+		}
 	}
 }
 

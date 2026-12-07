@@ -56,6 +56,10 @@ type Device struct {
 	CredSource  string    `json:"credSource,omitempty"` // device | default | factory
 	LastPoll    time.Time `json:"lastPoll,omitempty"`
 
+	// LTE-Modem-Firmware (modemfw.go), einmal am Tag gelesen
+	Modem   []ModemFW `json:"modem,omitempty"`
+	ModemAt time.Time `json:"modemAt,omitempty"` // zuletzt gelesen (nach Fehler vorverlegt)
+
 	// zuletzt bekanntes Gerät oberhalb (parent.go)
 	Parent *DeviceParent `json:"parent,omitempty"`
 

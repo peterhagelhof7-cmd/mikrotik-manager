@@ -443,6 +443,7 @@ function row(d) {
     ? (fwUpd ? `<div><span class="badge b-warn" title="RouterBOARD-Firmware ${esc(d.currentFirmware)}, verfügbar ${esc(d.upgradeFirmware)}. Wird mit dem Update eingespielt.">Firmware veraltet</span></div>`
       : d.currentFirmware ? `<div class="hint" title="RouterBOARD-Firmware ${esc(d.currentFirmware)}">Firmware aktuell</div>` : '')
     : d.apiStatus === 'ok' ? '<div class="hint" title="Kein RouterBOARD (z. B. CHR oder x86) – hat keine eigene Firmware.">keine Firmware</div>' : '';
+  const fwModem = modemLine(d);
   const st = {ok: '<span class="badge b-ok">ok</span>', auth: '<span class="badge b-bad">Login</span>', unreachable: '<span class="badge b-bad">nicht erreichbar</span>', error: '<span class="badge b-bad">Fehler</span>'}[d.apiStatus] || '<span class="badge b-mute">…</span>';
   const credTag = (d.hasOwnCred ? ' <span class="badge b-mute" title="eigene Zugangsdaten">eigene</span>' : '')
     + (d.cloudUrl ? ` <span class="badge b-mute" title="Die Cloud verwaltet dieses Gerät, hier nur lesen und Backups.">Cloud</span> <button class="small" data-cloudback="${esc(d.id)}" title="Nach Rückfrage: Dieser Manager darf wieder schreiben, z. B. wenn die Cloud ausfällt. Ändert nichts am Gerät.">zurückholen</button>` : '');
@@ -450,7 +451,7 @@ function row(d) {
     <td><span class="dot ${online(d) ? 'on' : 'off'}" title="zuletzt gesehen: ${esc(ago(d.lastSeen))}"></span><a class="devlink" href="#dev/${encodeURIComponent(d.id)}" title="Öffnet die Detailseite des Geräts: Ports, Konfig-Historie, Dateien, Backups, Einstellungen und Standort.">${esc(d.identity || '—')}</a>${d.location ? `<div class="hint">${esc(d.location)}</div>` : ''}</td>
     <td><a href="http://${esc(d.ip)}/" target="_blank" rel="noopener">${esc(d.ip)}</a><div class="mono mute">${esc(d.mac)}</div></td>
     <td>${esc(d.model || d.board)}<div class="mono mute">${esc(d.arch)}${d.serial ? ' · ' + esc(d.serial) : ''}</div>${d.wwanMonth ? `<div><span class="badge b-mute" title="LTE-Router: Volumen über LTE im laufenden Monat (Stichtag 1.). Einzelheiten auf der Detailseite.">LTE</span> <span class="hint">${fmtBytes(d.wwanMonth.rx + d.wwanMonth.tx)} im ${esc(d.wwanMonth.month)}</span></div>` : ''}</td>
-    <td>${esc(v)}${tags.join('')}<div class="mono mute">${esc(d.channel)}</div>${fw}</td>
+    <td>${esc(v)}${tags.join('')}<div class="mono mute">${esc(d.channel)}</div>${fw}${fwModem}</td>
     <td>${esc(d.wirelessPkg || '')}${axBoard(d) && d.wirelessPkg !== 'wifi' ? ' <span class="badge b-warn" title="Gerät ohne passendes WLAN-Paket (braucht wifi-qcom oder wifi-mediatek) – kein WLAN. Reparatur: Knopf „WLAN“ → „Umstellung prüfen“.">kein WLAN – Paket fehlt</span>' : ''}${central && central.enabled && (central.devices || []).includes(d.id) ? ' <span class="badge b-ok" title="WLAN wird zentral verwaltet (Tab „Zentrale WLAN-Verwaltung“).">zentral</span>' : ''}
       ${d.wirelessPkg && d.wlanClients ? `<div><button class="small" data-clients="${esc(d.id)}" title="Klappt die WLAN-Verbindungen dieses Geräts auf bzw. zu (SSID, Band, Signal, Rate, Dauer, MAC, IP). Wird jede Minute aktualisiert. Ändert nichts.">${openClients.has(d.id) ? '▾' : '▸'} ${d.wlanClients.length} Client${d.wlanClients.length === 1 ? '' : 's'}</button>${d.wlanClientsError ? ` <span class="badge b-warn" title="${esc(d.wlanClientsError)}">alt</span>` : ''}</div>` : ''}</td>
     <td>${uptime(d.uptime)}</td>
@@ -1757,6 +1758,35 @@ function renderWlan() {
 // --- WWAN / LTE-Router ---
 const fmtBytes = n => n >= 1e9 ? (n / 1e9).toFixed(2).replace('.', ',') + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.round((n || 0) / 1e3) + ' kB';
 const wwAdmin = d => typeof can !== 'function' || can(d.tenant, L_ADMIN);
+// LTE-Modem-Firmware (modemfw.go): Zeile in der Geräteliste
+function modemLine(d) {
+  const l = d.modem || [];
+  if (!(d.lte || []).length || !l.length) return '';
+  const old = l.filter(m => !m.error && m.installed && m.latest && m.installed !== m.latest);
+  const tip = l.map(m => `${m.iface}: ${m.error ? m.error : (m.installed || '?') + ', verfügbar ' + (m.latest || 'unbekannt')}`).join(' · ');
+  if (old.length) return `<div><span class="badge b-warn" title="${esc(tip)}. Aktualisieren auf der Detailseite im Abschnitt WWAN / LTE.">Modem veraltet</span></div>`;
+  if (l.some(m => m.error)) return `<div class="hint" title="${esc(tip)}">Modem ?</div>`;
+  return `<div class="hint" title="${esc(tip)}">Modem aktuell</div>`;
+}
+// Abschnitt Modem-Firmware im WWAN-Block der Detailseite
+function modemHtml(d) {
+  const l = d.modem || [], adm = wwAdmin(d), running = d.job && d.job.running;
+  const at = d.modemAt && !d.modemAt.startsWith('0001') ? new Date(d.modemAt).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}) : '';
+  const old = l.some(m => !m.error && m.installed && m.latest && m.installed !== m.latest);
+  const rows = l.map(m => {
+    const st = m.error ? `<span style="color:#f0a0a0">${esc(m.error)}</span>`
+      : !m.latest ? '<span class="mute">verfügbar unbekannt</span>'
+      : m.installed !== m.latest ? '<span class="badge b-warn">veraltet</span>' : '<span style="color:var(--ok)">aktuell</span>';
+    const raw = m.raw && Object.keys(m.raw).length ? `<details><summary class="hint">alle Felder</summary><pre class="mono" style="white-space:pre-wrap;margin:0">${esc(Object.entries(m.raw).map(([k, v]) => k + ': ' + v).join('\n'))}</pre></details>` : '';
+    return `<tr><td><b>${esc(m.iface)}</b></td><td class="mono">${esc(m.installed || '–')}</td><td class="mono">${esc(m.latest || '–')}</td><td>${st}${m.status ? `<div class="hint">${esc(m.status)}</div>` : ''}${raw}</td></tr>`;
+  }).join('');
+  return `<h3 style="margin-top:14px">Modem-Firmware <span class="hint" style="font-weight:normal">${at ? '(geprüft ' + esc(at) + ', einmal am Tag)' : '(noch nicht geprüft)'}</span></h3>
+    ${rows ? `<div class="wrap"><table><thead><tr><th>LTE</th><th>installiert</th><th>verfügbar</th><th>Zustand</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+    <div class="btns" style="justify-content:flex-start">
+      <button class="small" data-dx="mdchk" ${running ? 'disabled' : ''} title="Fragt das Modem jetzt nach installierter und verfügbarer Firmware (das Gerät fragt dafür bei MikroTik nach). Ändert nichts.">jetzt prüfen</button>
+      ${adm && old ? `<button class="small primary" data-dx="mdupg" ${running ? 'disabled' : ''} title="Nach Rückfrage: Backup auf den Manager, dann spielt das Gerät die neue Modem-Firmware ein. Dauert einige Minuten; LTE ist so lange weg – wird das Gerät nur über LTE verwaltet, ist es in der Zeit auch für den Manager nicht erreichbar.">Modem-Firmware aktualisieren</button>` : ''}
+      <span class="hint" id="mdMsg"></span></div>`;
+}
 async function loadWwan() {
   const id = detailId, d = detailDev();
   if (!d || !(d.lte || []).length) { $('#dWwanCard').hidden = true; return; }
@@ -1780,6 +1810,7 @@ function renderWwan(d, w) {
   const pre = c.prefix || '';
   $('#dWwan').innerHTML = `
     ${w.lteError ? `<div class="hint" style="color:#f0a0a0">LTE-Zustand nicht lesbar: ${esc(w.lteError)}</div>` : `<div class="wrap"><table><thead><tr><th>LTE</th><th>Verbindung</th><th>Betreiber</th><th>Signal</th><th>SIM</th><th>IMEI</th></tr></thead><tbody>${lte || '<tr><td colspan="6" class="mute">keine</td></tr>'}</tbody></table></div>`}
+    <div id="dModem">${modemHtml(d)}</div>
     <h3 style="margin-top:14px">Einstellung</h3>
     <div class="hint">Das Gerät wird Router ins Mobilfunknetz: LAN = <b><span id="wwNet">${esc(pre || 'x.y.z')}</span>.0/24</b>, Gerät <b>.${df.host}</b>, DHCP .${df.poolLo}–.${df.poolHi}, DNS ${esc((df.dns || []).join(' und '))} (Gerät und Clients), NTP ${esc(df.ntp || '')}, NAT, Firewall: aus dem Internet nur Antworten. <b>ether4/ether5</b> (soweit vorhanden) werden WAN-Anschluss mit DHCP-Client: ist darüber das Internet erreichbar, ist das die Standardroute, LTE springt als Ersatz ein. Speichern ändert nichts am Gerät – erst „Vorschau &amp; ausrollen“ (mit Backup und automatischem Zurückrollen).</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px">
@@ -1858,6 +1889,22 @@ $('#detail').addEventListener('click', async e => {
   if (x === 'wwan') { $('#dWwan').innerHTML = '<div class="hint">lese LTE …</div>'; loadWwan(); }
   if (x === 'wwsave') saveWwan(false);
   if (x === 'wwprev') saveWwan(true);
+  if (x === 'mdchk') {
+    const d = detailDev(); if (!d) return;
+    b.disabled = true; $('#mdMsg').textContent = 'frage das Modem … (bis zu 1 Minute)';
+    try { const r = await api('POST', `/api/devices/${encodeURIComponent(d.id)}/modem/check`, {}); d.modem = r.modem; d.modemAt = new Date().toISOString(); $('#dModem').innerHTML = modemHtml(d); load(); }
+    catch (err) { $('#mdMsg').textContent = '❌ ' + err.message; b.disabled = false; }
+  }
+  if (x === 'mdupg') {
+    const d = detailDev(); if (!d) return;
+    const l = (d.modem || []).filter(m => !m.error && m.latest && m.installed !== m.latest).map(m => `${m.iface}: ${m.installed} → ${m.latest}`).join('\n');
+    if (!confirm(`Modem-Firmware von ${d.identity} aktualisieren?
+${l}
+
+Vorher Backup auf den Manager. Das dauert einige Minuten, LTE ist so lange weg.`)) return;
+    try { const r = await api('POST', `/api/devices/${encodeURIComponent(d.id)}/modem/upgrade`, {}); flash(r.ok ? 'Modem-Update gestartet – Fortschritt oben in der Statusleiste' : 'Nicht gestartet: ' + r.msg); load(); }
+    catch (err) { flash('Fehler: ' + err.message); }
+  }
   if (x === 'wlan') { $('#dWlan').innerHTML = '<div class="hint">lese WLAN …</div>'; detailCache.wlan = null; loadWlan(); }
   if (x === 'wlcl') { const n = b.dataset.if; wlOpen.has(n) ? wlOpen.delete(n) : wlOpen.add(n); renderWlan(); }
   if (x === 'back') { location.hash = ''; }
