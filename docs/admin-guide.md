@@ -106,6 +106,12 @@ lässt sich als Lesezeichen speichern; „← Geräte“ oder Zurück im Browser
   es gibt keinen Link (Gerät hängt, Kabel halb defekt …), schraffiert = deaktiviert.
   Darunter je Port Kommentar, Geschwindigkeit (Halbduplex markiert), Bridge, PoE-Status
   mit Watt und MAC. Wird beim Öffnen und danach alle 15 s live gelesen.
+  Admins schalten hier je Port **an/aus** und den **PoE-Ausgang** (an (auto) / aus): erst
+  eine Vorschau, dann mit Backup und Rückroll-Wächter wie jede Änderung. Gesperrt sind der
+  Uplink (auch wenn er nicht eindeutig erkennbar ist) und Port an/aus am Router des
+  Standorts (dort über den Tab Router, Rolle „Aus“). `forced-on` ist nicht einstellbar, weil
+  es auch Geräte ohne PoE speist; ein vorhandenes `forced-on` bleibt beim Zurückrollen erhalten.
+  Die Vorschau nennt Geräte, die laut Nachbarliste hinter dem Port hängen.
 - **WLAN** (nur Geräte mit WLAN-Paket): je Schnittstelle eine Kachel – schwarz aus bzw.
   sendet nicht, grün umrandet sendet ohne Clients, grün sendet mit Clients, schraffiert
   deaktiviert; Tabelle mit SSID, Band, Funk (Breite/Kanal; virtuelle WLANs „wie
@@ -143,7 +149,14 @@ Geräteliste). Auf der Detailseite steht dann der Abschnitt **WWAN / LTE-Router*
 - **LTE-Zustand** live: Verbindung, Betreiber, Technik, Signal (RSRP/SINR), SIM, IMEI.
 - **Einstellung je Gerät:** **Netz** als die ersten drei Oktette (z. B. `192.168.50`), optional
   **APN** (leer = automatisch) und eine **SIM-PIN je LTE-Schnittstelle**. Die PIN liegt
-  verschlüsselt im Tresor des Managers (nie in `wwan.json`), „PIN löschen“ entfernt sie.
+  verschlüsselt im Tresor des Managers (nie in `wwan.json`), „PIN löschen“ entfernt sie –
+  war sie schon ausgerollt, entfernt das nächste Ausrollen sie auch am Gerät (`pin=""`). Die
+  PIN-Abfrage der SIM muss dann abgeschaltet sein (z. B. im Handy), sonst kommt LTE nicht hoch.
+  Im Tab Router geht das ebenso über „PIN löschen“ am WWAN-Port.
+- **Modem-Firmware:** einmal am Tag je LTE-Schnittstelle (`/interface lte firmware-upgrade`),
+  in der Geräteliste als „Modem aktuell / veraltet“. Auf der Detailseite „jetzt prüfen“ und
+  für Admins **Modem-Firmware aktualisieren**: Backup, dann spielt das Gerät die Firmware ein
+  (einige Minuten, LTE ist so lange weg), danach prüft der Manager die neue Version.
 - **Vorschau & ausrollen** macht das Gerät zum Router ins Mobilfunknetz:
   - LAN: Gerät **.254**/24 auf der Bridge, DHCP-Server **.10–.200**, Gateway .254,
     DNS an die Clients **1.1.1.1 und 9.9.9.9**; ein DHCP-Client auf der Bridge wird entfernt
