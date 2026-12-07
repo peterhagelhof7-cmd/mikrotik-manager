@@ -721,3 +721,9 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
   mehrere Namen und die Rohfelder werden mit angezeigt. Aktualisieren als Job: Backup, dann der
   Upgrade-Befehl per /execute – er läuft auf dem Gerät weiter, wenn mit LTE die Verbindung zum
   Manager wegfällt –, danach warten (höchstens 25 min), bis das Modem die neue Version meldet.
+- Ports und PoE je Port ein-/ausschalten (Detailseite → Ports): Aktion „port“ über die normale
+  Änderung mit Vorschau, Backup und Rückroll-Wächter. Gesperrt ist der Uplink (auch wenn er nicht
+  eindeutig erkennbar ist) und Port an/aus am Router des Standorts – dort regelt das der Tab
+  Router (Rolle „Aus“), dessen Ausrollen eine Änderung hier sonst überschreiben würde; PoE geht
+  auch am Router. PoE nur auto-on/off: forced-on speist auch Geräte ohne PoE und kann sie
+  beschädigen, bleibt also eine bewusste Einstellung am Gerät (der Rückweg stellt es wieder her).
