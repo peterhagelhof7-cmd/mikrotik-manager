@@ -134,7 +134,16 @@ func (p *Poller) session(ctx context.Context, id string) (*routeros.Client, erro
 		return nil, fmt.Errorf("Gerät/IP unbekannt")
 	}
 	c, _ := p.vault.For(id)
-	return p.dial(ctx, d.IP, c)
+	cl, err := p.dial(ctx, d.IP, c)
+	if err != nil {
+		return nil, err
+	}
+	// Antwortet hier wirklich dieses Gerät? (waves.go)
+	if err := checkIdentity(ctx, cl, d.IP, d.SoftwareID); err != nil {
+		cl.Close()
+		return nil, err
+	}
+	return cl, nil
 }
 
 // waitReboot wartet, bis das Gerät nach einem Neustart wieder per API
@@ -233,6 +242,7 @@ func (p *Poller) StartReboot(ids []string) []Result {
 
 func (p *Poller) startJobs(ctx context.Context, ids []string, kind string, fn func(context.Context, string, *Job) error) []Result {
 	var out []Result
+	var upd []pendingJob
 	for _, id := range ids {
 		d, ok := p.st.Get(id)
 		if !ok {
@@ -248,9 +258,43 @@ func (p *Poller) startJobs(ctx context.Context, ids []string, kind string, fn fu
 			continue
 		}
 		out = append(out, Result{ID: id, Identity: d.Identity, OK: true, Msg: "eingeplant"})
+		if kind == "update" {
+			upd = append(upd, pendingJob{id: id, name: d.Identity, x: x})
+			continue
+		}
 		go p.runJob(ctx, id, d.Identity, x, kind, fn)
 	}
+	if len(upd) > 0 {
+		// Eine Goroutine für den ganzen Update-Auftrag: feste Reihenfolge (Testgerät zuerst)
+		// und Anhalten nach einem Fehler ab der Installation (waves.go).
+		go runInOrder(upd, func(it pendingJob, f func(context.Context, string, *Job) error) error {
+			return p.runJob(ctx, it.id, it.name, it.x, kind, f)
+		}, fn)
+	}
 	return out
+}
+
+// pendingJob ist ein angelegter Job eines Update-Auftrags.
+type pendingJob struct {
+	id, name string
+	x        *Job
+}
+
+// runInOrder führt die Jobs nacheinander aus. Nach einem Fehler, der den Update-Lauf anhält,
+// enden alle folgenden Jobs mit haltedErr, ohne ihr Gerät anzufassen.
+func runInOrder(items []pendingJob, run func(it pendingJob, fn func(context.Context, string, *Job) error) error,
+	fn func(context.Context, string, *Job) error) {
+	stopped := ""
+	for _, it := range items {
+		if stopped != "" {
+			err := haltedErr(stopped)
+			run(it, func(context.Context, string, *Job) error { return err })
+			continue
+		}
+		if err := run(it, fn); haltsUpdates(err) {
+			stopped = it.name
+		}
+	}
 }
 
 // runJob führt einen angelegten Job aus (nacheinander mit allen anderen Jobs)
@@ -343,26 +387,26 @@ func (p *Poller) updateDevice(ctx context.Context, id string, x *Job, firmware b
 		p.jobs.step(x, name, "installiere RouterOS %s (bisher %s) – Download + Neustart …", s.Latest, s.Version)
 		target := s.Latest
 		if err := runIgnoringDisconnect(ctx, cl, 10*time.Minute, "/system/package/update/install"); err != nil {
-			return fmt.Errorf("Installation: %w", err)
+			return broke(fmt.Errorf("Installation: %w", err))
 		}
 		cl.Close()
 		ns, err := p.waitReboot(ctx, id, s.Uptime, 15*time.Minute, x, name)
 		if err != nil {
-			return err
+			return broke(err)
 		}
 		if ns.Version != target {
-			return fmt.Errorf("nach Neustart RouterOS %s statt %s", ns.Version, target)
+			return broke(fmt.Errorf("nach Neustart RouterOS %s statt %s", ns.Version, target))
 		}
 		p.jobs.step(x, name, "RouterOS %s läuft", ns.Version)
 		if cl, err = p.session(ctx, id); err != nil {
-			return err
+			return broke(err)
 		}
 		// Firmware-Stand neu lesen: nach RouterOS-Update gibt es meist eine neue
 		rctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		s, err = readState(rctx, cl)
 		cancel()
 		if err != nil {
-			return err
+			return broke(err)
 		}
 	} else {
 		p.jobs.step(x, name, "RouterOS %s ist aktuell", s.Version)
@@ -384,7 +428,7 @@ func (p *Poller) updateDevice(ctx context.Context, id string, x *Job, firmware b
 	target := s.UpgradeFW
 	p.jobs.step(x, name, "Firmware-Upgrade %s → %s …", s.CurrentFW, target)
 	if err := runIgnoringDisconnect(ctx, cl, 2*time.Minute, "/system/routerboard/upgrade"); err != nil {
-		return fmt.Errorf("Firmware-Upgrade: %w", err)
+		return broke(fmt.Errorf("Firmware-Upgrade: %w", err))
 	}
 	// Firmware wird beim Neustart übernommen. Kurz warten, bis sie geschrieben ist.
 	time.Sleep(5 * time.Second)
@@ -393,10 +437,10 @@ func (p *Poller) updateDevice(ctx context.Context, id string, x *Job, firmware b
 	cl.Close()
 	ns, err := p.waitReboot(ctx, id, s.Uptime, 10*time.Minute, x, name)
 	if err != nil {
-		return err
+		return broke(err)
 	}
 	if ns.CurrentFW != target {
-		return fmt.Errorf("Firmware nach Neustart %s statt %s", ns.CurrentFW, target)
+		return broke(fmt.Errorf("Firmware nach Neustart %s statt %s", ns.CurrentFW, target))
 	}
 	p.jobs.step(x, name, "fertig: RouterOS %s, Firmware %s", ns.Version, ns.CurrentFW)
 	return nil

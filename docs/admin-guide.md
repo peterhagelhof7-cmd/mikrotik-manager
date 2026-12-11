@@ -241,6 +241,18 @@ Im Tab **Automatische Updates** legt man fest, **wann** aktualisiert wird:
   zusätzlichen Neustart je Gerät kostet; ohne Haken wird nur RouterOS aktualisiert und
   ausstehende Firmware lediglich angezeigt,
 - **Geräte** – keines gewählt = alle.
+- **Testgerät** – wird zuerst aktualisiert (z. B. ein Access Point, auf den man verzichten
+  kann). Geht sein Update schief, bleiben alle anderen Geräte unberührt.
+
+**Anhalten nach Fehler:** Kommt ein Gerät nach dem Update nicht wieder, läuft es danach mit
+der alten Version oder wurde die Firmware nicht übernommen, hält der Lauf an – die übrigen
+Geräte melden „nicht ausgeführt – Update-Lauf angehalten“. Das gilt für automatische Läufe
+und für Updates mehrerer Geräte aus der Geräteliste. Ist ein Gerät nur nicht erreichbar oder
+erreicht es den Update-Server nicht, geht es mit den anderen weiter.
+
+**Geräte-Identität:** Vor jeder Aktion prüft der Manager, dass unter der gespeicherten Adresse
+wirklich dieses Gerät antwortet (Software-ID). Antwortet ein anderes (Adressen getauscht,
+Gerät ersetzt), bricht die Aktion mit „antwortet ein anderes Gerät“ ab, ohne etwas zu ändern.
 
 Zum Termin prüft der Manager jedes Gerät und aktualisiert nur die mit Update – Gerät
 für Gerät, jeweils mit Backup vorab, so dass nie alle Access Points gleichzeitig weg

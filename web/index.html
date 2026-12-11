@@ -198,6 +198,8 @@ pre.diff .add{color:#7fdca4}pre.diff .del{color:#f0a0a0}pre.diff .gap{color:var(
       <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--fg)"><input type="checkbox" id="auFirmware" style="width:auto" title="Haken = nach RouterOS auch die RouterBOARD-Firmware aktualisieren (ein zusätzlicher Neustart je Gerät). Ohne Haken wird nur RouterOS aktualisiert, ausstehende Firmware wird nur angezeigt.">RouterBOARD-Firmware mit aktualisieren (zusätzlicher Neustart je Gerät)</label>
       <label style="margin-top:10px">Geräte <span class="hint">(keines gewählt = alle)</span></label>
       <div id="auDevices"></div>
+      <label style="margin-top:10px" title="Dieses Gerät wird zuerst aktualisiert. Schlägt sein Update fehl (kommt nicht zurück, läuft danach mit der alten Version, Firmware nicht übernommen), bleiben alle anderen Geräte unberührt. Das gilt auch ohne Testgerät für jedes Gerät: Der Lauf hält nach so einem Fehler an. Ist ein Gerät nur nicht erreichbar, geht es mit den übrigen weiter.">Testgerät (wird zuerst aktualisiert)
+        <select id="auCanary"></select></label>
       <div class="btns" style="justify-content:flex-start;align-items:center">
         <button class="primary" id="auSave" title="Speichert die Einstellung. Ändert nichts an den Geräten.">Speichern</button>
         <button id="auRun" title="Startet den Update-Lauf sofort mit der gespeicherten Einstellung (nach Rückfrage): Geräte mit neuerem RouterOS werden nacheinander aktualisiert und starten dabei neu.">Jetzt ausführen</button>
@@ -988,6 +990,8 @@ function renderAuto(a, keepForm) {
   if (!keepForm) {
     $('#auEnabled').checked = a.enabled; $('#auTime').value = a.time; $('#auFirmware').checked = a.firmware;
     $('#auDays').innerHTML = DAYS.map(([d, l]) => `<label style="display:flex;gap:4px;align-items:center;margin:0;color:var(--fg)"><input type="checkbox" data-day="${d}" ${(a.days || []).includes(d) ? 'checked' : ''} style="width:auto" title="Updates am ${l} ausführen.">${l}</label>`).join('');
+    const auDevs = (data.devices || []).slice().sort((x, y) => (x.identity || '').localeCompare(y.identity || ''));
+    $('#auCanary').innerHTML = '<option value="">keins – Reihenfolge wie die Liste</option>' + auDevs.map(d => `<option value="${esc(d.id)}" ${a.canary === d.id ? 'selected' : ''}>${esc(d.identity)}</option>`).join('');
     $('#auDevices').innerHTML = (data.devices || []).slice().sort((x, y) => (x.identity || '').localeCompare(y.identity || '')).map(d => `<label style="display:flex;gap:8px;align-items:center;color:var(--fg);margin:4px 0"><input type="checkbox" data-adev="${esc(d.id)}" ${(a.devices || []).includes(d.id) ? 'checked' : ''} ${d.cloudUrl ? lock(d) : ''} style="width:auto" title="Haken = dieses Gerät wird automatisch aktualisiert. Ist kein Gerät gewählt, gilt es für alle."><b>${esc(d.identity)}</b> <span class="mute">${esc(d.model || d.board)} · ${esc(d.ip)}</span></label>`).join('');
   }
   const next = a.next && !a.next.startsWith('0001') ? new Date(a.next).toLocaleString('de-DE', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : null;
@@ -1014,13 +1018,14 @@ async function loadAuto(keepForm) {
 $('#auSave').onclick = async () => {
   const body = {enabled: $('#auEnabled').checked, time: $('#auTime').value, firmware: $('#auFirmware').checked,
     days: [...document.querySelectorAll('#auDays [data-day]')].filter(i => i.checked).map(i => +i.dataset.day),
-    devices: [...document.querySelectorAll('#auDevices [data-adev]')].filter(i => i.checked).map(i => i.dataset.adev)};
+    devices: [...document.querySelectorAll('#auDevices [data-adev]')].filter(i => i.checked).map(i => i.dataset.adev),
+    canary: $('#auCanary').value};
   try { renderAuto(await api('POST', '/api/auto-update', body)); flash('gespeichert'); } catch (e) { $('#auMsg').textContent = '❌ ' + e.message; }
 };
 $('#auRun').onclick = async () => {
   const fw = auto && auto.firmware ? ' und RouterBOARD-Firmware' : '';
   const which = auto && auto.devices && auto.devices.length ? 'ausgewählten' : 'allen';
-  if (!confirm(`Jetzt RouterOS${fw} auf ${which} Geräten aktualisieren (gespeicherte Einstellung)?\nGeräte mit Update starten dabei neu – nacheinander.`)) return;
+  if (!confirm(`Jetzt RouterOS${fw} auf ${which} Geräten aktualisieren (gespeicherte Einstellung)?\nGeräte mit Update starten dabei neu – nacheinander${auto && auto.canary ? ', das Testgerät zuerst' : ''}. Schlägt ein Update fehl, hält der Lauf an.`)) return;
   try { renderAuto(await api('POST', '/api/auto-update/run', {}), true); load(); } catch (e) { $('#auMsg').textContent = '❌ ' + e.message; }
 };
 

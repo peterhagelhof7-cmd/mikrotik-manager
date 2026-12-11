@@ -746,3 +746,16 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
   Geräteverlauf), vor jeder Änderung nach dem Backup und bei jedem Backup-Job (nachts, „Jetzt
   sichern“). Steht auf dem Gerät noch irgendein Merker `mm-undo-*`, wartet ein Wächter auf seine
   Datei – dann wird nichts gelöscht. Nur `mm-undo-*.backup`, keine anderen Dateien.
+- Update-Wellen und Geräte-Identität (aus dem Vergleich mit einem anderen MikroTik-Manager):
+  Updates liefen schon nacheinander und „nach Neustart alte Version“ galt schon als Fehler. Neu:
+  Ein Testgerät (Automatische Updates) kommt zuerst, und ein Fehler ab Beginn der Installation
+  (Gerät kommt nicht zurück, alte Version, Firmware nicht übernommen, Gerät danach nicht lesbar)
+  hält den Auftrag an – die übrigen Jobs enden mit „nicht ausgeführt“. Fehler davor (nicht
+  erreichbar, Update-Server, Backup) halten nicht an: Sonst blockierte ein ausgeschaltetes Gerät
+  jede Nacht alle anderen. Gilt für automatische Läufe und Sammel-Updates aus der Geräteliste;
+  dafür laufen Update-Aufträge in einer Goroutine in fester Reihenfolge. Kein separater
+  Wellen-Begriff mit Pausen: Bei kleinen Kundennetzen reicht Testgerät + Anhalten.
+  Identität: Jede Sitzung für einen Job (session) liest nach dem Login /system/license und
+  vergleicht Software-ID bzw. System-ID mit dem gespeicherten Gerät; bei Abweichung wird nichts
+  gelesen oder geändert. Die Prüfung kommt nach dem Login (das Passwort geht also an das
+  antwortende Gerät) – vor dem Login ginge es nur mit Zertifikats-Pinning über API-SSL.

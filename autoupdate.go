@@ -26,6 +26,8 @@ type AutoUpdate struct {
 	Days     []int    `json:"days"`     // 0 = Sonntag … 6 = Samstag
 	Firmware bool     `json:"firmware"` // RouterBOARD-Firmware mit aktualisieren
 	Devices  []string `json:"devices"`  // leer = alle Geräte
+	// Canary: dieses Gerät zuerst; schlägt sein Update fehl, hält der Lauf an (waves.go)
+	Canary string `json:"canary,omitempty"`
 
 	LastRun     time.Time    `json:"lastRun,omitempty"`
 	LastReason  string       `json:"lastReason,omitempty"`
@@ -95,8 +97,17 @@ func (p *Poller) SaveAutoUpdate(in AutoUpdate) error {
 	if len(days) == 0 {
 		return fmt.Errorf("mindestens einen Wochentag wählen")
 	}
+	if in.Canary != "" {
+		if _, ok := p.st.Get(in.Canary); !ok {
+			return fmt.Errorf("Testgerät unbekannt")
+		}
+		if len(in.Devices) > 0 && !contains(in.Devices, in.Canary) {
+			return fmt.Errorf("das Testgerät muss zu den ausgewählten Geräten gehören")
+		}
+	}
 	a := p.AutoUpdateCfg()
 	a.Enabled, a.Time, a.Firmware = in.Enabled, in.Time, in.Firmware
+	a.Canary = in.Canary
 	a.Days = a.Days[:0]
 	for d := range days {
 		a.Days = append(a.Days, d)
@@ -176,7 +187,8 @@ func (p *Poller) autoRun(ctx context.Context, reason string) {
 		case <-time.After(30 * time.Second):
 		}
 	}
-	log.Printf("automatische Updates (%s): %d Geräte, Firmware %v", reason, len(ids), a.Firmware)
+	ids = canaryFirst(ids, a.Canary) // Testgerät zuerst
+	log.Printf("automatische Updates (%s): %d Geräte, Firmware %v, Testgerät %q", reason, len(ids), a.Firmware, a.Canary)
 	fw := a.Firmware
 	res := p.startJobs(ctx, ids, "update", func(ctx context.Context, id string, x *Job) error {
 		return p.updateDevice(ctx, id, x, fw)
