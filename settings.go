@@ -533,6 +533,7 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 		return fmt.Errorf("Backup: %w – nichts geändert", err)
 	}
 	p.jobs.step(x, name, "Backup gespeichert: %s", bk)
+	p.cleanupUndoStep(ctx, cl, x, name) // Reste früherer Wächter-Rückwege (undoclean.go)
 
 	tag := time.Now().Format("150405")
 	// Zentrale WLAN-Verwaltung baut alles neu auf – Rückweg ist ein Backup auf dem Gerät.
@@ -554,6 +555,14 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 		return fmt.Errorf("Skripte anlegen: %w – nichts geändert", err)
 	}
 	p.jobs.step(x, name, "Rückroll-Wächter aktiv (%s), führe aus: %s", rollbackAfter, strings.Join(plan.Steps, "; "))
+	// Ohne Bestätigung bleibt das Rückweg-Backup auf dem Gerät liegen (der Wächter lädt es):
+	// später aufräumen, egal auf welchem Weg der Job hier endet.
+	confirmed := false
+	defer func() {
+		if !confirmed && undoFile != "" {
+			p.cleanupUndoLater(id, guard.fires)
+		}
+	}()
 	rctx, cancel = context.WithTimeout(ctx, 15*time.Second)
 	_, err = cl.RunContext(rctx, "/execute", "=script="+applyScript(tag, plan.Apply, p.onErrorOK(id)))
 	cancel()
@@ -678,8 +687,11 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 	rctx, cancel = context.WithTimeout(ctx, 15*time.Second)
 	err = confirmScripts(rctx, cl, tag)
 	cancel()
-	if err == nil && undoFile != "" {
-		removeDeviceFile(ctx, cl, undoFile)
+	if err == nil {
+		confirmed = true
+		if undoFile != "" {
+			removeDeviceFile(ctx, cl, undoFile)
+		}
 	}
 	if err != nil {
 		return err

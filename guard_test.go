@@ -17,6 +17,7 @@ import (
 type scriptDevice struct {
 	mu        *sync.Mutex
 	scripts   map[string]string // .id → name
+	files     map[string]string // .id → name (/file)
 	failRm    bool              // remove antwortet mit !trap, löscht aber trotzdem (verlorene Antwort)
 	keepRm    bool              // remove antwortet ok, löscht aber nicht
 	printFail int               // ab dem n-ten print (1-basiert) mit !trap antworten; 0 = nie
@@ -55,6 +56,14 @@ func newScriptDevice(t *testing.T, d *scriptDevice) *routeros.Client {
 				for id, n := range d.scripts {
 					send("!re", "=.id="+id, "=name="+n)
 				}
+				send("!done")
+			case "/file/print":
+				for id, n := range d.files {
+					send("!re", "=.id="+id, "=name="+n, "=type=backup")
+				}
+				send("!done")
+			case "/file/remove":
+				delete(d.files, s.Map["numbers"])
 				send("!done")
 			case "/system/script/remove":
 				id := s.Map[".id"]

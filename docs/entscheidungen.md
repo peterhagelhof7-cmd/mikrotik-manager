@@ -739,3 +739,10 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
   Bestätigen liest den Merker vorher und nachher: fehlt er vorher, hat der Wächter schon
   zurückgerollt (bisher meldete das Löschen dann stillschweigend Erfolg); über den Ausgang
   entscheidet das Nachlesen, nicht die Antwort auf das Löschen.
+- Rückweg-Backups aufräumen (Befund aus dem echten Wächter-Test 11.12.): Rollt der Wächter per
+  Backup zurück, bleibt `mm-undo-<tag>.backup` unverschlüsselt auf dem Gerät – er lädt ja genau
+  diese Datei. Der Manager löscht solche Reste jetzt selbst: im Hintergrund nach jeder nicht
+  bestätigten Änderung (ab 90 s nach der Wächter-Frist, bis zu 30 min jede Minute, Eintrag im
+  Geräteverlauf), vor jeder Änderung nach dem Backup und bei jedem Backup-Job (nachts, „Jetzt
+  sichern“). Steht auf dem Gerät noch irgendein Merker `mm-undo-*`, wartet ein Wächter auf seine
+  Datei – dann wird nichts gelöscht. Nur `mm-undo-*.backup`, keine anderen Dateien.

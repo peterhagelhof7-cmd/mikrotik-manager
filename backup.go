@@ -400,6 +400,7 @@ func (p *Poller) backupJob(reason string) func(context.Context, string, *Job) er
 			return err
 		}
 		p.jobs.step(x, d.Identity, "gespeichert auf dem Manager: %s", desc)
+		p.cleanupUndoStep(ctx, cl, x, d.Identity) // Reste früherer Wächter-Rückwege (undoclean.go)
 		return nil
 	}
 }
