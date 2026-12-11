@@ -727,3 +727,15 @@ WLAN-Schnittstellen im Router-Eintrag stehen.
   Router (Rolle „Aus“), dessen Ausrollen eine Änderung hier sonst überschreiben würde; PoE geht
   auch am Router. PoE nur auto-on/off: forced-on speist auch Geräte ohne PoE und kann sie
   beschädigen, bleibt also eine bewusste Einstellung am Gerät (der Rückweg stellt es wieder her).
+  wird dann von Hand über die Vorschau. Das Backup gilt auch bei gescheiterter Prüfung als gelungen.
+- Rückroll-Wächter: Bestätigen nur mit Abstand zur Frist (Anlass: Vergleich mit einem anderen
+  MikroTik-Manager, der genau diesen Fall „Bestätigung überholt Revert“ als Fehlerquelle
+  beschreibt). Bisher konnte der Ablauf bis zur Bestätigung länger dauern als die 5 min des
+  Wächters (Ausführen bis 90 s, Neuverbinden bis 3 min, Prüfen 30 s, Funkteile bis 2 min) –
+  dann liefen Bestätigung oder sofortiges Zurückrollen und Wächter gleichzeitig. Jetzt misst der
+  Manager die Frist vor dem Anlegen des Wächters, kürzt das Neuverbinden darauf, bestätigt nur bei
+  mindestens 30 s Rest und rollt selbst nur bei mindestens 90 s Rest sofort zurück (der Rückweg
+  braucht bis zu 1 min); sonst entscheidet allein der Wächter und die Meldung nennt die Uhrzeit.
+  Bestätigen liest den Merker vorher und nachher: fehlt er vorher, hat der Wächter schon
+  zurückgerollt (bisher meldete das Löschen dann stillschweigend Erfolg); über den Ausgang
+  entscheidet das Nachlesen, nicht die Antwort auf das Löschen.

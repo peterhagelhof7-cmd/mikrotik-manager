@@ -25,6 +25,47 @@ import (
 //     dran, rollt das Gerät selbst zurück.
 const rollbackAfter = 5 * time.Minute
 
+// Bestätigung und Wächter dürfen sich nicht überholen: Läuft der Wächter schon, während der
+// Manager den Merker löscht oder selbst zurückrollt, ist der Ausgang offen (doppelter Rückweg,
+// Backup-Load mitten in der Bestätigung). Darum bestätigt der Manager nur, solange bis zum
+// Wächter noch confirmMargin bleibt; das sofortige Zurückrollen braucht zusätzlich die Zeit
+// des Rückwegs (runQuiet wartet bis zu 1 min). Danach entscheidet allein der Wächter.
+const (
+	confirmMargin = 30 * time.Second
+	undoMargin    = confirmMargin + time.Minute
+)
+
+// guardClock kennt den frühesten Zeitpunkt, zu dem der Wächter auf dem Gerät feuern kann.
+// fires wird VOR dem Anlegen des Wächters gemessen und liegt damit eher zu früh als zu spät.
+type guardClock struct {
+	fires time.Time
+	now   func() time.Time
+}
+
+func newGuardClock(now func() time.Time) guardClock {
+	return guardClock{fires: now().Add(rollbackAfter), now: now}
+}
+
+// left: Zeit bis zum Wächter (negativ = schon vorbei).
+func (g guardClock) left() time.Duration { return g.fires.Sub(g.now()) }
+
+// allows: bleibt bis zum Wächter mindestens margin?
+func (g guardClock) allows(margin time.Duration) bool { return g.left() >= margin }
+
+// budget kürzt die Wartezeit eines Schritts so, dass danach noch bestätigt werden kann.
+func (g guardClock) budget(want time.Duration) time.Duration {
+	if b := g.left() - confirmMargin; b < want {
+		return b
+	}
+	return want
+}
+
+// tooLate ist der Fehler, wenn die Frist für die Bestätigung verstrichen ist.
+func (g guardClock) tooLate(what string) error {
+	return fmt.Errorf("nicht bestätigt: %s dauerte zu lange – der Wächter stellt um %s den alten Zustand her (Bestätigen so kurz vorher könnte sich mit ihm überschneiden)",
+		what, g.fires.Format("15:04:05"))
+}
+
 const mmComment = "mikrotik-manager"
 
 // Plan beschreibt eine Änderung, bevor sie ausgeführt wird (Vorschau).
@@ -506,6 +547,7 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 		plan.Undo = "/system backup load name=" + q(undoFile) + " password=\"\"\n"
 	}
 	rctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+	guard := newGuardClock(time.Now)
 	err = installScripts(rctx, cl, plan, tag)
 	cancel()
 	if err != nil {
@@ -544,7 +586,11 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 	if plan.NewAddr != "" && newIP == "" {
 		newIP = plan.NewAddr // WWAN: feste neue LAN-Adresse
 	}
-	ncl, ip, err := p.reconnect(ctx, id, d.SoftwareID, []string{newIP, oldIP}, 3*time.Minute)
+	rt := guard.budget(3 * time.Minute)
+	if rt <= 0 {
+		return guard.tooLate("das Ausführen")
+	}
+	ncl, ip, err := p.reconnect(ctx, id, d.SoftwareID, []string{newIP, oldIP}, rt)
 	if err != nil {
 		p.jobs.step(x, name, "Gerät nicht wieder erreichbar – das Gerät rollt nach Ablauf des Wächters selbst zurück")
 		return fmt.Errorf("nicht bestätigt: %v", err)
@@ -580,6 +626,11 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 	}
 	if !check.Noop {
 		// Gerät ist erreichbar → gleich zurückrollen statt 5 Minuten auf den Wächter zu warten.
+		// So kurz vor dem Wächter nicht mehr: Beide Rückwege liefen sonst gleichzeitig.
+		if !guard.allows(undoMargin) {
+			p.jobs.step(x, name, "Änderung nicht vollständig wirksam (%s) – zu knapp vor dem Wächter für sofortiges Zurückrollen", strings.Join(check.Steps, "; "))
+			return fmt.Errorf("Änderung nicht vollständig wirksam – der Wächter stellt um %s den alten Zustand her", guard.fires.Format("15:04:05"))
+		}
 		p.jobs.step(x, name, "Änderung nicht vollständig wirksam (%s) – rolle sofort zurück …", strings.Join(check.Steps, "; "))
 		uerr := p.runQuiet(ctx, cl, id, plan.Undo, time.Minute)
 		if uerr == nil && undoFile != "" {
@@ -615,18 +666,23 @@ func (p *Poller) doChange(ctx context.Context, id string, x *Job, req ChangeReq)
 		p.jobs.step(x, name, "DHCP-Client gebunden: %s", bound)
 	}
 
+	// Bestätigen = Rückweg löschen – nur mit genug Abstand zum Wächter (vor allem anderen,
+	// das „ausgerollt“ vermerkt).
+	if !guard.allows(confirmMargin) {
+		p.jobs.step(x, name, "Prüfung erfolgreich, aber zu knapp vor dem Wächter (%ds übrig) – nicht bestätigt", int(guard.left().Seconds()))
+		return guard.tooLate("die Prüfung")
+	}
 	if action == "wwan" {
 		p.markPinsApplied(id, plan.wwanPins)
 	}
-	// Bestätigen = Rückweg löschen
 	rctx, cancel = context.WithTimeout(ctx, 15*time.Second)
-	err = removeScripts(rctx, cl, tag)
+	err = confirmScripts(rctx, cl, tag)
 	cancel()
 	if err == nil && undoFile != "" {
 		removeDeviceFile(ctx, cl, undoFile)
 	}
 	if err != nil {
-		return fmt.Errorf("Bestätigen fehlgeschlagen (%v) – Wächter rollt zurück", err)
+		return err
 	}
 	p.jobs.step(x, name, "bestätigt, Rückroll-Wächter entschärft – erreichbar unter %s", ip)
 	p.Trigger(id)
@@ -789,6 +845,50 @@ func removeScripts(ctx context.Context, cl *routeros.Client, tag string) error {
 		}
 	}
 	return nil
+}
+
+// confirmScripts bestätigt eine Änderung und liest nach, dass der Merker wirklich weg ist.
+// Fehlt er schon vorher, hat der Wächter zurückgerollt – das ist kein Erfolg (removeScripts
+// meldete dann stillschweigend „ok“). Über den Ausgang entscheidet das Nachlesen, nicht die
+// Antwort auf das Löschen: Eine verlorene Antwort kann ein erfolgreiches Löschen sein.
+func confirmScripts(ctx context.Context, cl *routeros.Client, tag string) error {
+	marker := "mm-undo-" + tag
+	l, err := printAll(ctx, cl, "/system/script/print", "=.proplist=.id,name")
+	if err != nil {
+		return fmt.Errorf("Bestätigen fehlgeschlagen (%v) – Wächter rollt zurück", err)
+	}
+	if !hasScript(l, marker) {
+		return fmt.Errorf("nicht bestätigt: Der Wächter hat den alten Zustand bereits wiederhergestellt")
+	}
+	var rmErr error
+	for _, s := range l {
+		if s["name"] == marker || s["name"] == "mm-apply-"+tag {
+			if _, err := cl.RunContext(ctx, "/system/script/remove", "=.id="+s[".id"]); err != nil && rmErr == nil {
+				rmErr = err
+			}
+		}
+	}
+	l, err = printAll(ctx, cl, "/system/script/print", "=.proplist=.id,name")
+	if err != nil {
+		return fmt.Errorf("Bestätigung nicht nachprüfbar (%v) – steht der Merker noch, rollt der Wächter zurück", err)
+	}
+	if hasScript(l, marker) {
+		if rmErr == nil {
+			rmErr = fmt.Errorf("Merker noch vorhanden")
+		}
+		return fmt.Errorf("Bestätigen fehlgeschlagen (%v) – Wächter rollt zurück", rmErr)
+	}
+	return nil
+}
+
+// hasScript: steht ein Skript dieses Namens in der Liste?
+func hasScript(l []map[string]string, name string) bool {
+	for _, s := range l {
+		if s["name"] == name {
+			return true
+		}
+	}
+	return false
 }
 
 // watchDHCPAddress fragt bis zu 60 s über die noch offene Verbindung, welche
